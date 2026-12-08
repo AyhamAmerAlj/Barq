@@ -6,6 +6,10 @@ final class CameraService: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     let session = AVCaptureSession()
     var onText: ((Int, String, Date, Int) -> Void)?
     var onQR: ((String) -> Void)?
+    /// نتيجة البحث التلقائي بإحداثيات الكاميرا، أو nil إذا لم يُعثر على نص
+    var onDetected: ((CGRect?) -> Void)?
+    var toViewRect: ((CGRect) -> CGRect)?
+    private var detectUntil: Date?
 
     private let queue = DispatchQueue(label: "barq.camera")
     private let output = AVCaptureVideoDataOutput()
@@ -28,6 +32,28 @@ final class CameraService: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
             self.regions = new.mapValues { $0.intersection(unit) }.filter { !$0.value.isEmpty }
         }
+    }
+
+    func detectSubtitle() {
+        queue.async { self.detectUntil = Date().addingTimeInterval(8) }
+    }
+
+    private func detect(_ handler: VNImageRequestHandler) {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .fast
+        request.recognitionLanguages = [language]
+        try? handler.perform([request])
+        // إحداثيات Vision تبدأ من الأسفل: نأخذ النص في النصف السفلي والوسط
+        let lines = (request.results ?? []).map { $0.boundingBox }
+            .filter { $0.midY < 0.45 && $0.midX > 0.25 && $0.midX < 0.75 && $0.width > 0.12 }
+        guard let widest = lines.max(by: { $0.width < $1.width }) else { return }
+        let union = lines.filter { abs($0.midY - widest.midY) < 0.12 }.reduce(widest) { $0.union($1) }
+        // هامش واسع لأن طول الجمل يتغير
+        let width = min(max(union.width * 1.5, 0.6), 1)
+        let height = union.height + 0.1
+        detectUntil = nil
+        onDetected?(CGRect(x: max(union.midX - width / 2, 0), y: max(1 - union.maxY - 0.05, 0),
+                           width: width, height: height))
     }
 
     func setLanguage(_ code: String) {
@@ -93,6 +119,16 @@ final class CameraService: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             if let code = qr.results?.first?.payloadStringValue, code.hasPrefix("ws://") {
                 onQR?(code)
                 return
+            }
+        }
+
+        if let deadline = detectUntil {
+            if now > deadline {
+                detectUntil = nil
+                onDetected?(nil)
+            } else if now.timeIntervalSince(lastQR) > 0.25 {
+                lastQR = now
+                detect(handler)
             }
         }
 
@@ -181,6 +217,9 @@ final class PreviewView: UIView {
             regions[slot] = preview.metadataOutputRectConverted(fromLayerRect: box)
         }
         camera?.setRegions(regions)
+        camera?.toViewRect = { [weak self] rect in
+            self?.preview.layerRectConverted(fromMetadataOutputRect: rect) ?? .zero
+        }
     }
 }
 

@@ -8,8 +8,8 @@ struct Line {
     let captured: Date
 }
 
-struct Entry: Identifiable {
-    let id = UUID()
+struct Entry: Identifiable, Codable, Equatable {
+    var id = UUID()
     let english: String
     let arabic: String
 }
@@ -37,6 +37,10 @@ final class BarqModel: ObservableObject {
     @Published var translateMs = 0
     @Published var totalMs = 0
     @Published var editing = 0
+    @Published var detecting = false
+    @Published var favorites: [Entry] = [] {
+        didSet { if let data = try? JSONEncoder().encode(favorites) { store("favorites", data) } }
+    }
     @Published var paused = false { didSet { if paused { clearAll() } } }
 
     @Published var profiles: [Profile] { didSet { saveProfiles(); clearDisabled() } }
@@ -82,6 +86,7 @@ final class BarqModel: ObservableObject {
         speak = d.bool(forKey: "speak")
         speechRate = d.object(forKey: "rate") as? Double ?? 0.55
         language = d.string(forKey: "lang") ?? "en-US"
+        favorites = d.data(forKey: "favorites").flatMap { try? JSONDecoder().decode([Entry].self, from: $0) } ?? []
     }
 
     private func store(_ key: String, _ value: Any) { UserDefaults.standard.set(value, forKey: key) }
@@ -132,6 +137,9 @@ final class BarqModel: ObservableObject {
                 guard let self, let t = self.sent.removeValue(forKey: id) else { return }
                 self.totalMs = Int(Date().timeIntervalSince(t) * 1000)
             }
+        }
+        camera.onDetected = { [weak self] rect in
+            Task { @MainActor in self?.detected(rect) }
         }
         camera.start()
         if let saved = UserDefaults.standard.string(forKey: "tv") { pair(saved) }
@@ -237,6 +245,39 @@ final class BarqModel: ObservableObject {
         if history.count > 200 { history.removeLast() }
         if speak { say(translation) }
     }
+
+    func autoDetect() {
+        detecting = true
+        status = "أبحث عن الترجمة... اترك جملة ظاهرة"
+        camera.detectSubtitle()
+    }
+
+    private func detected(_ rect: CGRect?) {
+        detecting = false
+        guard let rect, let box = camera.toViewRect?(rect), box.width > 40 else {
+            status = "لم أجد نصاً، حاول أثناء ظهور الحوار"
+            return
+        }
+        editing = 0
+        setBox(box)
+        status = "تم تحديد مكان الحوار"
+    }
+
+    func repeatLast() {
+        guard let last = history.first else { return }
+        counter += 1
+        arabic = last.arabic
+        tv.send(["type": "sub", "slot": 0, "id": counter, "text": last.arabic,
+                 "original": showEnglish ? last.english : ""])
+        if speak { say(last.arabic) }
+    }
+
+    func toggleFavorite(_ entry: Entry) {
+        if let i = favorites.firstIndex(where: { $0.english == entry.english }) { favorites.remove(at: i) }
+        else { favorites.insert(entry, at: 0) }
+    }
+
+    func isFavorite(_ entry: Entry) -> Bool { favorites.contains { $0.english == entry.english } }
 
     func say(_ text: String) {
         voice.stopSpeaking(at: .immediate)

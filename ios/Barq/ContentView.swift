@@ -10,6 +10,7 @@ struct ContentView: View {
     @State private var showHistory = false
     @State private var dragBox: CGRect?
     @State private var saver = false
+    @State private var cinema = false
 
     var body: some View {
         ZStack {
@@ -52,6 +53,13 @@ struct ContentView: View {
                 }
                 .buttonStyle(.borderedProminent).tint(.indigo)
 
+                HStack {
+                    Button("⚡ تحديد تلقائي") { model.autoDetect() }.disabled(model.detecting)
+                    Button("أعد الجملة") { model.repeatLast() }
+                    Button("وضع العاصفة") { cinema = true }
+                }
+                .buttonStyle(.bordered).tint(.yellow)
+
                 Picker("المربع", selection: $model.editing) {
                     ForEach(0..<3, id: \.self) { Text(slotNames[$0]).tag($0) }
                 }
@@ -68,6 +76,10 @@ struct ContentView: View {
                 }
             }
             .padding()
+
+            if cinema {
+                StormView(model: model) { cinema = false }
+            }
 
             if saver {
                 Color.black.ignoresSafeArea()

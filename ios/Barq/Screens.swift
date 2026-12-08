@@ -94,20 +94,37 @@ struct SettingsView: View {
 struct HistoryView: View {
     @ObservedObject var model: BarqModel
     @Environment(\.dismiss) private var dismiss
+    @State private var onlyFavorites = false
 
     var body: some View {
         NavigationStack {
-            List(model.history) { entry in
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(entry.arabic)
-                    Text(entry.english).font(.footnote).foregroundStyle(.secondary)
+            VStack {
+                Picker("العرض", selection: $onlyFavorites) {
+                    Text("السجل").tag(false)
+                    Text("المفضلة").tag(true)
                 }
-                .onTapGesture { model.say(entry.arabic) }
+                .pickerStyle(.segmented)
+                .padding(.horizontal)
+
+                List(onlyFavorites ? model.favorites : model.history) { entry in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(entry.arabic)
+                            Text(entry.english).font(.footnote).foregroundStyle(.secondary)
+                        }
+                        .onTapGesture { model.say(entry.arabic) }
+                        Spacer()
+                        Button { model.toggleFavorite(entry) } label: {
+                            Image(systemName: model.isFavorite(entry) ? "star.fill" : "star")
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                }
             }
-            .navigationTitle("سجل الحوارات")
+            .navigationTitle("الحوارات")
             .toolbar {
                 ShareLink(item: model.historyText) { Text("مشاركة") }
-                Button("مسح") { model.history.removeAll() }
+                Button("مسح السجل") { model.history.removeAll() }
                 Button("تم") { dismiss() }
             }
         }
