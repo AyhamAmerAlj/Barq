@@ -50,3 +50,25 @@ jobs:
         with:
           name: BARQ-tv-apk
           path: tv/app/build/outputs/apk/debug/app-debug.apk
+
+  release:
+    needs: [ios, android-tv]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: Publish direct download links
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mv app-debug.apk BARQ-TV.apk
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest BARQ.ipa BARQ-TV.apk --clobber
+          else
+            gh release create latest BARQ.ipa BARQ-TV.apk --title "BARQ" --notes "أحدث نسخة" --target "$GITHUB_SHA"
+          fi
