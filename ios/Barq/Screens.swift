@@ -81,6 +81,12 @@ struct LookSettings: View {
                 Section("مكان الترجمة على التلفزيون (اسحبها)") {
                     LayoutEditor(model: model)
                 }
+                Section("مثل الأفلام") {
+                    Button("نمط الأفلام: خلفية سوداء 🎬") { model.cinemaStyle() }
+                    Toggle("الترجمة فوق كلام اللعبة مباشرة", isOn: $model.aboveText)
+                    Text("تحتاج «معايرة التلفزيون» أولاً، ثم ارسم مربع الحوار ضيقاً حول النص الإنگليزي.")
+                        .font(.custom("Cairo", size: 12)).foregroundStyle(.secondary)
+                }
                 Section("شكل الترجمة") {
                     VStack(alignment: .leading) {
                         Text("حجم الخط: \(Int(model.textSize))")
@@ -157,7 +163,7 @@ struct TVSettings: View {
                     LabeledContent("قراءة النص", value: "\(model.ocrMs)")
                     LabeledContent("حتى انتهاء الترجمة", value: "\(model.translateMs)")
                     LabeledContent("حتى الظهور على التلفزيون", value: "\(model.totalMs)")
-                    Text(model.english).font(.footnote)
+                    Text(model.english).font(.custom("Cairo", size: 13))
                 }
                 Section {
                     Text(model.status)
@@ -186,12 +192,12 @@ struct HistoryView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(entry.arabic)
-                            Text(entry.english).font(.footnote).foregroundStyle(.secondary)
+                            Text(entry.english).font(.custom("Cairo", size: 13)).foregroundStyle(.secondary)
                         }
                         .onTapGesture { model.say(entry.arabic) }
                         Spacer()
                         NavigationLink { LearnView(entry: entry, model: model) } label: {
-                            Text("تعلّم").font(.footnote)
+                            Text("تعلّم").font(.custom("Cairo", size: 13))
                         }
                         .fixedSize()
                         Button { model.toggleFavorite(entry) } label: {

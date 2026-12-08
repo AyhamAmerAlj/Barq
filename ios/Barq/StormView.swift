@@ -32,7 +32,7 @@ struct StormView: View {
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.white)
                 if !model.arabic.isEmpty {
-                    Text(model.english).font(.footnote).foregroundStyle(.white.opacity(0.5))
+                    Text(model.english).font(.custom("Cairo", size: 13)).foregroundStyle(.white.opacity(0.5))
                 }
             }
             .padding(40)

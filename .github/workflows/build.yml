@@ -21,6 +21,8 @@ jobs:
           xcodebuild -project Barq.xcodeproj -scheme Barq -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - name: Check Cairo font is inside the app
+        run: test -s ios/build/Build/Products/Release-iphoneos/Barq.app/Cairo.ttf
       - name: Package ipa
         run: |
           mkdir Payload

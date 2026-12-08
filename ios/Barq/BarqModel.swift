@@ -25,6 +25,8 @@ struct Profile: Codable, Identifiable {
     var glossary = ""
     /// ميل التلفزيون من المعايرة: [ميل الأعلى، ميل الأسفل، ارتفاع الأعلى، ارتفاع الأسفل]
     var tilt: [CGFloat]?
+    /// حدود التلفزيون في صورة الكاميرا (من المعايرة)
+    var screen: CGRect?
 }
 
 let slotNames = ["الحوار", "المهمة", "إضافي"]
@@ -78,6 +80,26 @@ final class BarqModel: ObservableObject {
         didSet { store("iraqi", iraqi); cache.removeAll(); aiPausedUntil = .distantPast }
     }
     private let listener = SpeechListener()
+    @Published var aboveText = UserDefaults.standard.bool(forKey: "aboveText") {
+        didSet { store("aboveText", aboveText); clearAll() }
+    }
+
+    /// موضع أعلى مربع الحوار كنسبة من ارتفاع التلفزيون
+    private var anchor: Double? {
+        guard aboveText, let tv = profile.screen, tv.height > 0 else { return nil }
+        let y = Double((profile.boxes[0].minY - tv.minY) / tv.height) - 0.01
+        return min(max(y, 0.1), 1)
+    }
+
+    /// خلفية سوداء كاملة وخط أبيض مثل ترجمة الأفلام
+    func cinemaStyle() {
+        colorHex = "#FFFFFF"
+        backgroundHex = "#000000"
+        background = 1
+        corner = 4
+        shadow = false
+        bold = true
+    }
     private var lastWritten = Date.distantPast
     private var fromVoice = false
     private var aiPausedUntil = Date.distantPast
@@ -364,8 +386,7 @@ final class BarqModel: ObservableObject {
         translateMs = Int(Date().timeIntervalSince(line.captured) * 1000)
         if sent.count > 50 { sent.removeAll() }
         sent[line.id] = line.captured
-        tv.send(["type": "sub", "slot": line.slot, "id": line.id, "text": translation,
-                 "original": showEnglish ? line.text : ""])
+        send(line.slot, line.id, translation, original: line.text)
         guard line.slot == 0 else { return }
         arabic = translation
         history.insert(Entry(english: line.text, arabic: translation), at: 0)
@@ -374,6 +395,13 @@ final class BarqModel: ObservableObject {
         totalLines += 1
         store("totalLines", totalLines)
         if speak { say(translation) }
+    }
+
+    private func send(_ slot: Int, _ id: Int, _ text: String, original: String) {
+        var message: [String: Any] = ["type": "sub", "slot": slot, "id": id, "text": text,
+                                      "original": showEnglish ? original : ""]
+        if slot == 0, let anchor { message["anchor"] = anchor }
+        tv.send(message)
     }
 
     func autoDetect() {
@@ -430,6 +458,7 @@ final class BarqModel: ObservableObject {
         updated.boxes = [part(0.12, 0.70, 0.76, 0.24), part(0.02, 0.05, 0.32, 0.2),
                          part(0.66, 0.05, 0.32, 0.2)]
         updated.tilt = tilt
+        updated.screen = tv
         profiles[current] = updated
         status = "تمت المعايرة"
     }
@@ -438,8 +467,7 @@ final class BarqModel: ObservableObject {
         guard let last = history.first else { return }
         counter += 1
         arabic = last.arabic
-        tv.send(["type": "sub", "slot": 0, "id": counter, "text": last.arabic,
-                 "original": showEnglish ? last.english : ""])
+        send(0, counter, last.arabic, original: last.english)
         if speak { say(last.arabic) }
     }
 

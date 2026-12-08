@@ -43,6 +43,8 @@ class OverlayService : Service() {
     private val labels = mutableListOf<TextView>()
     private val params = mutableListOf<WindowManager.LayoutParams>()
     private var server: WebSocketServer? = null
+    // أسفل ترجمة الحوار عندما توضع فوق نص اللعبة، أو سالب للمكان اليدوي
+    private var anchor = -1f
     private val places = floatArrayOf(0.5f, 0.86f, 0.8f, 0.15f, 0.2f, 0.15f)
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -130,6 +132,7 @@ class OverlayService : Service() {
                         Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
                 label.text = shown
+                if (json.optInt("slot", 0) == 0) anchor = json.optDouble("anchor", -1.0).toFloat()
                 label.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
                 if (text.isNotEmpty()) place(json.optInt("slot", 0))
             }
@@ -174,6 +177,10 @@ class OverlayService : Service() {
         val maxY = (screen.heightPixels - label.measuredHeight).coerceAtLeast(0)
         params[slot].x = (places[slot * 2] * screen.widthPixels - label.measuredWidth / 2).toInt().coerceIn(0, maxX)
         params[slot].y = (places[slot * 2 + 1] * screen.heightPixels - label.measuredHeight / 2).toInt().coerceIn(0, maxY)
+        if (slot == 0 && anchor >= 0f) {
+            params[0].x = ((screen.widthPixels - label.measuredWidth) / 2).coerceIn(0, maxX)
+            params[0].y = (anchor * screen.heightPixels - label.measuredHeight).toInt().coerceIn(0, maxY)
+        }
         windows.updateViewLayout(label, params[slot])
     }
 

@@ -22,6 +22,18 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 struct BarqApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
+    init() {
+        // عناوين الصفحات وشريط الأقسام تتبع UIKit فنضبط خطها هنا
+        func cairo(_ size: CGFloat) -> UIFont {
+            UIFont(descriptor: UIFontDescriptor(fontAttributes: [.family: "Cairo"]), size: size)
+        }
+        UINavigationBar.appearance().titleTextAttributes = [.font: cairo(18)]
+        UINavigationBar.appearance().largeTitleTextAttributes = [.font: cairo(32)]
+        UITabBarItem.appearance().setTitleTextAttributes([.font: cairo(11)], for: .normal)
+        UISegmentedControl.appearance().setTitleTextAttributes([.font: cairo(13)], for: .normal)
+        UIBarButtonItem.appearance().setTitleTextAttributes([.font: cairo(16)], for: .normal)
+    }
+
     var body: some Scene {
         WindowGroup {
             ContentView()

@@ -102,7 +102,7 @@ struct RecapView: View {
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
                     Text("المفتاح من Google AI Studio. عند طلب الملخص تُرسل الحوارات إلى Google.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.custom("Cairo", size: 13)).foregroundStyle(.secondary)
                 }
                 Section("آخر الحوارات (بدون إنترنت)") {
                     ForEach(model.history.prefix(15)) { Text($0.arabic) }
