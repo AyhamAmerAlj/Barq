@@ -43,5 +43,7 @@ cmake -S chiaki-ng -B b-chiaki "${COMMON[@]}" \
   -DUSE_NGHTTP2=OFF -DCURL_BROTLI=OFF -DCURL_ZSTD=OFF -DBUILD_CURL_EXE=OFF -DBUILD_TESTING=OFF
 cmake --build b-chiaki --target chiaki-lib -j4
 find b-chiaki "$P/lib" -name '*.a' | sort | tee libs.txt
-libtool -static -o libbarqrp.a $(cat libs.txt)
+xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=18.0 -O2 -c ../remoteplay/bq.c -o bq.o \
+  -Ichiaki-ng/lib/include -Ib-chiaki/lib/include -I"$P/include" -Ichiaki-ng/third-party/curl/include
+libtool -static -o libbarqrp.a bq.o $(cat libs.txt)
 ls -lh libbarqrp.a

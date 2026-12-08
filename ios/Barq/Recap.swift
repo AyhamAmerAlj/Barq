@@ -3,21 +3,23 @@ import Security
 
 /// مفتاح الذكاء الاصطناعي يُحفظ في Keychain وليس في الكود
 enum Keychain {
-    private static let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
-                                              kSecAttrService as String: "com.barq.app",
-                                              kSecAttrAccount as String: "gemini"]
-    static func read() -> String {
-        var query = base
+    private static func base(_ account: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: "com.barq.app",
+         kSecAttrAccount as String: account]
+    }
+    static func read(_ account: String = "gemini") -> String {
+        var query = base(account)
         query[kSecReturnData as String] = true
         var item: CFTypeRef?
         guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
               let data = item as? Data else { return "" }
         return String(decoding: data, as: UTF8.self)
     }
-    static func write(_ value: String) {
-        SecItemDelete(base as CFDictionary)
+    static func write(_ value: String, _ account: String = "gemini") {
+        SecItemDelete(base(account) as CFDictionary)
         guard !value.isEmpty else { return }
-        var query = base
+        var query = base(account)
         query[kSecValueData as String] = Data(value.utf8)
         SecItemAdd(query as CFDictionary, nil)
     }
