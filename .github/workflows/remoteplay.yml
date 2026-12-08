@@ -9,7 +9,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Tools
         run: |
-          brew list pkgconf >/dev/null 2>&1 || brew install pkgconf
+          brew install pkgconf protobuf
           python3 -m pip install --break-system-packages -q protobuf grpcio-tools
       - name: Build
         run: bash remoteplay/build-ios.sh
