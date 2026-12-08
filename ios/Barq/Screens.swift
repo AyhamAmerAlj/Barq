@@ -1,0 +1,115 @@
+import SwiftUI
+
+struct SettingsView: View {
+    @ObservedObject var model: BarqModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var newName = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("اللعبة") {
+                    Picker("ملف اللعبة", selection: $model.current) {
+                        ForEach(Array(model.profiles.enumerated()), id: \.element.id) { i, p in
+                            Text(p.name).tag(i)
+                        }
+                    }
+                    TextField("اسم لعبة جديدة", text: $newName)
+                    Button("إضافة") { model.addProfile(newName); newName = "" }
+                    Button("حذف اللعبة الحالية", role: .destructive) { model.deleteProfile() }
+                    Picker("لغة اللعبة", selection: $model.language) {
+                        Text("الإنگليزية").tag("en-US")
+                        Text("الفرنسية").tag("fr-FR")
+                        Text("الألمانية").tag("de-DE")
+                        Text("الإسبانية").tag("es-ES")
+                        Text("الإيطالية").tag("it-IT")
+                    }
+                }
+                Section("مربعات الترجمة") {
+                    ForEach(0..<3, id: \.self) { slot in
+                        Toggle(slotNames[slot], isOn: Binding(
+                            get: { model.profile.enabled[slot] },
+                            set: { model.profiles[model.current].enabled[slot] = $0 }))
+                    }
+                }
+                Section("قاموس اللعبة (سطر لكل مصطلح: Jason=جيسون)") {
+                    TextEditor(text: Binding(
+                        get: { model.profile.glossary },
+                        set: { model.profiles[model.current].glossary = $0 }))
+                        .frame(minHeight: 90)
+                        .autocorrectionDisabled()
+                }
+                Section("الكاميرا") {
+                    VStack(alignment: .leading) {
+                        Text("التقريب: \(model.zoom, specifier: "%.1f")×")
+                        Slider(value: $model.zoom, in: 1...5)
+                    }
+                    Toggle("تثبيت التركيز", isOn: $model.focusLocked)
+                }
+                Section("شكل الترجمة على التلفزيون") {
+                    VStack(alignment: .leading) {
+                        Text("حجم الخط: \(Int(model.textSize))")
+                        Slider(value: $model.textSize, in: 18...60, step: 1)
+                    }
+                    Picker("اللون", selection: $model.colorHex) {
+                        Text("أبيض").tag("#FFFFFF")
+                        Text("أصفر").tag("#FFD60A")
+                        Text("سماوي").tag("#64D2FF")
+                        Text("أخضر").tag("#30D158")
+                    }
+                    VStack(alignment: .leading) {
+                        Text("عتمة الخلفية")
+                        Slider(value: $model.background, in: 0...1)
+                    }
+                    VStack(alignment: .leading) {
+                        Text("ارتفاع الحوار عن أسفل الشاشة")
+                        Slider(value: $model.position, in: 0...0.8)
+                    }
+                    Toggle("عرض النص الأصلي تحت العربي", isOn: $model.showEnglish)
+                    Button("إرسال جملة تجريبية") { model.sendTest() }
+                }
+                Section("القراءة الصوتية") {
+                    Toggle("قراءة الحوار بالعربي", isOn: $model.speak)
+                    VStack(alignment: .leading) {
+                        Text("سرعة الصوت")
+                        Slider(value: $model.speechRate, in: 0.4...0.65)
+                    }
+                }
+                Section("قياس السرعة (مللي ثانية)") {
+                    LabeledContent("قراءة النص", value: "\(model.ocrMs)")
+                    LabeledContent("حتى انتهاء الترجمة", value: "\(model.translateMs)")
+                    LabeledContent("حتى الظهور على التلفزيون", value: "\(model.totalMs)")
+                    Text(model.english).font(.footnote)
+                }
+                Section {
+                    Button("فصل التلفزيون", role: .destructive) { model.forgetTV() }
+                }
+            }
+            .navigationTitle("الإعدادات")
+            .toolbar { Button("تم") { dismiss() } }
+        }
+    }
+}
+
+struct HistoryView: View {
+    @ObservedObject var model: BarqModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List(model.history) { entry in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(entry.arabic)
+                    Text(entry.english).font(.footnote).foregroundStyle(.secondary)
+                }
+                .onTapGesture { model.say(entry.arabic) }
+            }
+            .navigationTitle("سجل الحوارات")
+            .toolbar {
+                ShareLink(item: model.historyText) { Text("مشاركة") }
+                Button("مسح") { model.history.removeAll() }
+                Button("تم") { dismiss() }
+            }
+        }
+    }
+}

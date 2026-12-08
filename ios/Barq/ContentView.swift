@@ -1,21 +1,29 @@
 import SwiftUI
 import Translation
 
+private let slotColors: [Color] = [.yellow, .cyan, .green]
+
 struct ContentView: View {
     @StateObject private var model = BarqModel()
     @State private var config: TranslationSession.Configuration?
     @State private var showSettings = false
+    @State private var showHistory = false
     @State private var dragBox: CGRect?
+    @State private var saver = false
 
     var body: some View {
         ZStack {
-            // الكاميرا والتحديد بإحداثيات من اليسار لليمين
             ZStack(alignment: .topLeading) {
-                CameraPreview(camera: model.camera, box: model.box)
-                Rectangle()
-                    .stroke(Color.yellow, lineWidth: 2)
-                    .frame(width: shownBox.width, height: shownBox.height)
-                    .offset(x: shownBox.minX, y: shownBox.minY)
+                CameraPreview(camera: model.camera, boxes: model.profile.boxes, enabled: model.profile.enabled)
+                ForEach(0..<3, id: \.self) { slot in
+                    if model.profile.enabled[slot] || model.editing == slot {
+                        let r = (model.editing == slot ? dragBox : nil) ?? model.profile.boxes[slot]
+                        Rectangle()
+                            .stroke(slotColors[slot], lineWidth: model.editing == slot ? 3 : 1)
+                            .frame(width: r.width, height: r.height)
+                            .offset(x: r.minX, y: r.minY)
+                    }
+                }
             }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 10)
@@ -26,20 +34,30 @@ struct ContentView: View {
                                      height: abs(v.location.y - v.startLocation.y))
                 }
                 .onEnded { _ in
-                    if let b = dragBox, b.width > 40, b.height > 20 { model.box = b }
+                    if let b = dragBox, b.width > 40, b.height > 20 { model.setBox(b) }
                     dragBox = nil
                 })
             .environment(\.layoutDirection, .leftToRight)
             .ignoresSafeArea()
 
-            VStack {
+            VStack(spacing: 8) {
                 HStack {
                     Text("بَرق").font(.custom("Cairo", size: 24)).bold().foregroundStyle(.yellow)
-                    Text(model.status).font(.custom("Cairo", size: 13))
+                    Text("\(model.profile.name) • \(model.status)").font(.custom("Cairo", size: 12))
                     Spacer()
+                    Button(model.paused ? "استئناف" : "إيقاف") { model.paused.toggle() }
+                    Button("السجل") { showHistory = true }
+                    Button("توفير") { saver = true }
                     Button("الإعدادات") { showSettings = true }
-                        .buttonStyle(.borderedProminent).tint(.indigo)
                 }
+                .buttonStyle(.borderedProminent).tint(.indigo)
+
+                Picker("المربع", selection: $model.editing) {
+                    ForEach(0..<3, id: \.self) { Text(slotNames[$0]).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 320)
+
                 Spacer()
                 if !model.arabic.isEmpty {
                     Text(model.arabic)
@@ -50,26 +68,33 @@ struct ContentView: View {
                 }
             }
             .padding()
+
+            if saver {
+                Color.black.ignoresSafeArea()
+                    .overlay(Text("وضع التوفير - المس للرجوع").foregroundStyle(.gray.opacity(0.5)))
+                    .onTapGesture { saver = false }
+            }
         }
         .sheet(isPresented: $showSettings) {
-            SettingsView(model: model)
-                .environment(\.layoutDirection, .rightToLeft)
+            SettingsView(model: model).environment(\.layoutDirection, .rightToLeft)
+        }
+        .sheet(isPresented: $showHistory) {
+            HistoryView(model: model).environment(\.layoutDirection, .rightToLeft)
         }
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
             model.start()
-            if config == nil {
-                config = .init(source: Locale.Language(identifier: "en"),
-                               target: Locale.Language(identifier: "ar"))
-            }
+            if config == nil { config = makeConfig(model.language) }
         }
+        .onChange(of: model.language) { _, new in config = makeConfig(new) }
         .translationTask(config) { session in
             let lines = model.makeLineStream()
             do { try await session.prepareTranslation() }
-            catch { model.status = "نزّل لغتي الإنگليزية والعربية للترجمة" }
+            catch { model.status = "نزّل لغة اللعبة والعربية للترجمة" }
             for await line in lines {
+                guard model.isCurrent(line) else { continue }
                 do {
-                    let result = try await session.translate(line.text)
+                    let result = try await session.translate(model.prepared(line.text))
                     model.deliver(result.targetText, for: line)
                 } catch {
                     model.status = "خطأ ترجمة: \(error.localizedDescription)"
@@ -78,48 +103,8 @@ struct ContentView: View {
         }
     }
 
-    private var shownBox: CGRect { dragBox ?? model.box }
-}
-
-struct SettingsView: View {
-    @ObservedObject var model: BarqModel
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section("شكل الترجمة على التلفزيون") {
-                    VStack(alignment: .leading) {
-                        Text("حجم الخط: \(Int(model.textSize))")
-                        Slider(value: $model.textSize, in: 18...60, step: 1)
-                    }
-                    Picker("اللون", selection: $model.colorHex) {
-                        Text("أبيض").tag("#FFFFFF")
-                        Text("أصفر").tag("#FFD60A")
-                        Text("سماوي").tag("#64D2FF")
-                    }
-                    VStack(alignment: .leading) {
-                        Text("عتمة الخلفية")
-                        Slider(value: $model.background, in: 0...1)
-                    }
-                    VStack(alignment: .leading) {
-                        Text("الارتفاع عن أسفل الشاشة")
-                        Slider(value: $model.position, in: 0...0.8)
-                    }
-                    Button("إرسال جملة تجريبية") { model.sendTest() }
-                }
-                Section("قياس السرعة (مللي ثانية)") {
-                    LabeledContent("قراءة النص", value: "\(model.ocrMs)")
-                    LabeledContent("حتى انتهاء الترجمة", value: "\(model.translateMs)")
-                    LabeledContent("حتى الظهور على التلفزيون", value: "\(model.totalMs)")
-                    Text(model.english).font(.footnote)
-                }
-                Section {
-                    Button("فصل التلفزيون", role: .destructive) { model.forgetTV() }
-                }
-            }
-            .navigationTitle("الإعدادات")
-            .toolbar { Button("تم") { dismiss() } }
-        }
+    private func makeConfig(_ language: String) -> TranslationSession.Configuration {
+        .init(source: Locale.Language(identifier: String(language.prefix(2))),
+              target: Locale.Language(identifier: "ar"))
     }
 }

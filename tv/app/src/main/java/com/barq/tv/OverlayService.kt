@@ -11,6 +11,9 @@ import android.graphics.PixelFormat
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.RelativeSizeSpan
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -34,10 +37,10 @@ class OverlayService : Service() {
 
     private val main = Handler(Looper.getMainLooper())
     private lateinit var windows: WindowManager
-    private lateinit var label: TextView
-    private lateinit var params: WindowManager.LayoutParams
+    // 0 الحوار (أسفل)، 1 المهمة (أعلى اليمين)، 2 إضافي (أعلى اليسار)
+    private val labels = mutableListOf<TextView>()
+    private val params = mutableListOf<WindowManager.LayoutParams>()
     private var server: WebSocketServer? = null
-    private val hide = Runnable { label.visibility = View.GONE }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -51,18 +54,24 @@ class OverlayService : Service() {
             .build())
 
         windows = getSystemService(WINDOW_SERVICE) as WindowManager
-        label = TextView(this).apply {
+        for (slot in 0..2) addLabel(slot)
+        startServer()
+    }
+
+    private fun addLabel(slot: Int) {
+        val screen = resources.displayMetrics
+        val label = TextView(this).apply {
             typeface = resources.getFont(R.font.cairo)
-            textSize = 32f
+            textSize = if (slot == 0) 32f else 22f
             gravity = Gravity.CENTER
             textDirection = View.TEXT_DIRECTION_RTL
             setTextColor(Color.WHITE)
             setBackgroundColor(Color.argb(153, 0, 0, 0))
             setPadding(24, 8, 24, 8)
-            maxWidth = (resources.displayMetrics.widthPixels * 0.85).toInt()
+            maxWidth = (screen.widthPixels * if (slot == 0) 0.85 else 0.4).toInt()
             visibility = View.GONE
         }
-        params = WindowManager.LayoutParams(
+        val layout = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -70,11 +79,17 @@ class OverlayService : Service() {
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            y = (resources.displayMetrics.heightPixels * 0.08).toInt()
+            gravity = when (slot) {
+                0 -> Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                1 -> Gravity.TOP or Gravity.RIGHT
+                else -> Gravity.TOP or Gravity.LEFT
+            }
+            x = if (slot == 0) 0 else (screen.widthPixels * 0.03).toInt()
+            y = (screen.heightPixels * if (slot == 0) 0.08 else 0.12).toInt()
         }
-        windows.addView(label, params)
-        startServer()
+        labels.add(label)
+        params.add(layout)
+        windows.addView(label, layout)
     }
 
     private fun startServer() {
@@ -84,7 +99,9 @@ class OverlayService : Service() {
             override fun onOpen(conn: WebSocket, handshake: ClientHandshake) {
                 if (handshake.resourceDescriptor != expected) conn.close(1008, "bad token")
             }
-            override fun onClose(conn: WebSocket, code: Int, reason: String, remote: Boolean) {}
+            override fun onClose(conn: WebSocket, code: Int, reason: String, remote: Boolean) {
+                main.post { labels.forEach { it.visibility = View.GONE } }
+            }
             override fun onError(conn: WebSocket?, ex: Exception) {
                 android.util.Log.e("BARQ", "server", ex)
             }
@@ -107,27 +124,36 @@ class OverlayService : Service() {
     private fun handle(json: JSONObject) {
         when (json.optString("type")) {
             "sub" -> {
+                val label = labels.getOrNull(json.optInt("slot", 0)) ?: return
                 val text = json.optString("text")
-                main.removeCallbacks(hide)
-                label.text = text
+                val original = json.optString("original")
+                val shown = SpannableString(if (original.isEmpty()) text else "$text\n$original")
+                if (original.isNotEmpty()) {
+                    shown.setSpan(RelativeSizeSpan(0.6f), text.length, shown.length,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+                label.text = shown
                 label.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
-                main.postDelayed(hide, 8000)
             }
             "style" -> {
-                label.textSize = json.optDouble("size", 32.0).toFloat()
-                try { label.setTextColor(Color.parseColor(json.optString("color", "#FFFFFF"))) }
-                catch (e: IllegalArgumentException) { label.setTextColor(Color.WHITE) }
+                val size = json.optDouble("size", 32.0).toFloat()
+                val color = try { Color.parseColor(json.optString("color", "#FFFFFF")) }
+                    catch (e: IllegalArgumentException) { Color.WHITE }
                 val alpha = (json.optDouble("background", 0.6) * 255).toInt().coerceIn(0, 255)
-                label.setBackgroundColor(Color.argb(alpha, 0, 0, 0))
-                params.y = (json.optDouble("position", 0.08) * resources.displayMetrics.heightPixels).toInt()
-                windows.updateViewLayout(label, params)
+                labels.forEachIndexed { slot, label ->
+                    label.textSize = if (slot == 0) size else size * 0.7f
+                    label.setTextColor(color)
+                    label.setBackgroundColor(Color.argb(alpha, 0, 0, 0))
+                }
+                params[0].y = (json.optDouble("position", 0.08) * resources.displayMetrics.heightPixels).toInt()
+                windows.updateViewLayout(labels[0], params[0])
             }
         }
     }
 
     override fun onDestroy() {
         server?.stop(500)
-        windows.removeView(label)
+        labels.forEach { windows.removeView(it) }
         super.onDestroy()
     }
 }

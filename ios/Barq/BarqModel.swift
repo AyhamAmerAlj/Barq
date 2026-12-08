@@ -1,51 +1,127 @@
 import SwiftUI
+import AVFoundation
 
 struct Line {
     let id: Int
+    let slot: Int
     let text: String
     let captured: Date
 }
+
+struct Entry: Identifiable {
+    let id = UUID()
+    let english: String
+    let arabic: String
+}
+
+/// ملف لعبة: أماكن المربعات والقاموس الخاص
+struct Profile: Codable, Identifiable {
+    var id = UUID()
+    var name: String
+    var boxes = [CGRect(x: 120, y: 240, width: 480, height: 90),
+                 CGRect(x: 40, y: 60, width: 220, height: 90),
+                 CGRect(x: 460, y: 60, width: 220, height: 90)]
+    var enabled = [true, false, false]
+    var glossary = ""
+}
+
+let slotNames = ["الحوار", "المهمة", "إضافي"]
 
 @MainActor
 final class BarqModel: ObservableObject {
     @Published var status = "امسح رمز QR من التلفزيون"
     @Published var english = ""
     @Published var arabic = ""
+    @Published var history: [Entry] = []
     @Published var ocrMs = 0
     @Published var translateMs = 0
     @Published var totalMs = 0
-    @Published var box = CGRect(x: 120, y: 240, width: 480, height: 90)
-    @Published var textSize = 32.0 { didSet { sendStyle() } }
-    @Published var colorHex = "#FFFFFF" { didSet { sendStyle() } }
-    @Published var background = 0.6 { didSet { sendStyle() } }
-    @Published var position = 0.08 { didSet { sendStyle() } }
+    @Published var editing = 0
+    @Published var paused = false { didSet { if paused { clearAll() } } }
+
+    @Published var profiles: [Profile] { didSet { saveProfiles() } }
+    @Published var current: Int { didSet { store("current", current); cache.removeAll(); clearAll() } }
+
+    @Published var textSize: Double { didSet { store("size", textSize); sendStyle() } }
+    @Published var colorHex: String { didSet { store("color", colorHex); sendStyle() } }
+    @Published var background: Double { didSet { store("bg", background); sendStyle() } }
+    @Published var position: Double { didSet { store("pos", position); sendStyle() } }
+    @Published var showEnglish: Bool { didSet { store("showEnglish", showEnglish) } }
+    @Published var speak: Bool { didSet { store("speak", speak); if !speak { voice.stopSpeaking(at: .immediate) } } }
+    @Published var speechRate: Double { didSet { store("rate", speechRate) } }
+    @Published var language: String { didSet { store("lang", language); cache.removeAll(); camera.setLanguage(language) } }
+    @Published var zoom = 1.0 { didSet { camera.setZoom(zoom) } }
+    @Published var focusLocked = false { didSet { camera.setFocusLocked(focusLocked) } }
 
     let camera = CameraService()
     private let tv = TVLink()
+    private let voice = AVSpeechSynthesizer()
     private var continuation: AsyncStream<Line>.Continuation?
     private var cache: [String: String] = [:]
     private var sent: [Int: Date] = [:]
     private var counter = 0
-    private var lastText = ""
-    private var lastSeen = Date()
+    private var latest = ["", "", ""]
+    private var lastSeen = [Date(), Date(), Date()]
     private var started = false
+    private var tvURL: URL?
+    private var connected = false
+
+    var profile: Profile { profiles[min(current, profiles.count - 1)] }
+
+    init() {
+        let d = UserDefaults.standard
+        let saved = d.data(forKey: "profiles").flatMap { try? JSONDecoder().decode([Profile].self, from: $0) }
+        let list = (saved?.isEmpty == false) ? saved! : [Profile(name: "GTA VI"), Profile(name: "لعبة عامة")]
+        profiles = list
+        current = min(max(d.integer(forKey: "current"), 0), list.count - 1)
+        textSize = d.object(forKey: "size") as? Double ?? 32
+        colorHex = d.string(forKey: "color") ?? "#FFFFFF"
+        background = d.object(forKey: "bg") as? Double ?? 0.6
+        position = d.object(forKey: "pos") as? Double ?? 0.08
+        showEnglish = d.bool(forKey: "showEnglish")
+        speak = d.bool(forKey: "speak")
+        speechRate = d.object(forKey: "rate") as? Double ?? 0.55
+        language = d.string(forKey: "lang") ?? "en-US"
+    }
+
+    private func store(_ key: String, _ value: Any) { UserDefaults.standard.set(value, forKey: key) }
+
+    private func saveProfiles() {
+        if let data = try? JSONEncoder().encode(profiles) { store("profiles", data) }
+    }
+
+    func setBox(_ rect: CGRect) {
+        profiles[current].boxes[editing] = rect
+        profiles[current].enabled[editing] = true
+    }
+
+    func addProfile(_ name: String) {
+        let clean = name.trimmingCharacters(in: .whitespaces)
+        guard !clean.isEmpty else { return }
+        profiles.append(Profile(name: clean))
+        current = profiles.count - 1
+    }
+
+    func deleteProfile() {
+        guard profiles.count > 1 else { return }
+        let index = current
+        current = 0
+        profiles.remove(at: index)
+    }
 
     func start() {
         guard !started else { return }
         started = true
-        camera.onText = { [weak self] text, captured, ms in
-            Task { @MainActor in self?.handle(text, captured: captured, ms: ms) }
+        try? AVAudioSession.sharedInstance().setCategory(.playback, options: [.mixWithOthers])
+        camera.setLanguage(language)
+        camera.onText = { [weak self] slot, text, captured, ms in
+            Task { @MainActor in self?.handle(slot, text, captured: captured, ms: ms) }
         }
         camera.onQR = { [weak self] code in
             Task { @MainActor in self?.pair(code) }
         }
-        tv.onState = { [weak self] connected in
-            Task { @MainActor in
-                guard let self else { return }
-                self.status = connected ? "متصل بالتلفزيون" : "انقطع الاتصال، امسح الرمز"
-                self.camera.scanQR = !connected
-                if connected { self.sendStyle() }
-            }
+        tv.onState = { [weak self] ok in
+            Task { @MainActor in self?.stateChanged(ok) }
         }
         tv.onAck = { [weak self] id in
             Task { @MainActor in
@@ -57,61 +133,132 @@ final class BarqModel: ObservableObject {
         if let saved = UserDefaults.standard.string(forKey: "tv") { pair(saved) }
     }
 
-    func makeLineStream() -> AsyncStream<Line> {
-        // نحتفظ بأحدث جملة فقط ونهمل القديمة
-        AsyncStream(bufferingPolicy: .bufferingNewest(1)) { self.continuation = $0 }
+    private func stateChanged(_ ok: Bool) {
+        connected = ok
+        camera.scanQR = !ok
+        if ok {
+            status = "متصل بالتلفزيون"
+            sendStyle()
+        } else if let url = tvURL {
+            status = "إعادة الاتصال..."
+            Task {
+                try? await Task.sleep(for: .seconds(3))
+                if !self.connected, self.tvURL == url { self.tv.connect(url) }
+            }
+        }
     }
 
+    func makeLineStream() -> AsyncStream<Line> {
+        AsyncStream(bufferingPolicy: .bufferingNewest(6)) { self.continuation = $0 }
+    }
+
+    /// يهمل الجمل التي تجاوزها الزمن
+    func isCurrent(_ line: Line) -> Bool { latest[line.slot] == line.text }
+
     private func pair(_ code: String) {
-        guard code.hasPrefix("ws://"), let url = URL(string: code) else { return }
+        guard code.hasPrefix("ws://"), let url = URL(string: code), url != tvURL || !connected else { return }
         camera.scanQR = false
         status = "جاري الاتصال..."
-        UserDefaults.standard.set(code, forKey: "tv")
+        store("tv", code)
+        tvURL = url
         tv.connect(url)
     }
 
     func forgetTV() {
         UserDefaults.standard.removeObject(forKey: "tv")
+        tvURL = nil
+        connected = false
         tv.disconnect()
         camera.scanQR = true
         status = "امسح رمز QR من التلفزيون"
     }
 
-    private func handle(_ text: String, captured: Date, ms: Int) {
+    private func handle(_ slot: Int, _ text: String, captured: Date, ms: Int) {
+        guard !paused else { return }
         ocrMs = ms
         if text.isEmpty {
-            if !lastText.isEmpty, Date().timeIntervalSince(lastSeen) > 1.2 {
-                lastText = ""
-                arabic = ""
-                counter += 1
-                tv.send(["type": "sub", "id": counter, "text": ""])
-            }
+            if !latest[slot].isEmpty, Date().timeIntervalSince(lastSeen[slot]) > 1.2 { clear(slot) }
             return
         }
-        lastSeen = Date()
-        guard text != lastText else { return }
-        lastText = text
-        english = text
+        lastSeen[slot] = Date()
+        // تجاهل الفروق الصغيرة في القراءة حتى لا ترمش الترجمة
+        guard !nearlySame(text, latest[slot]) else { return }
+        latest[slot] = text
+        if slot == 0 { english = text }
         counter += 1
-        let line = Line(id: counter, text: text, captured: captured)
+        let line = Line(id: counter, slot: slot, text: text, captured: captured)
         if let hit = cache[text] { deliver(hit, for: line) }
         else { continuation?.yield(line) }
     }
 
+    private func nearlySame(_ a: String, _ b: String) -> Bool {
+        if a == b { return true }
+        let x = Array(a.lowercased().filter { $0.isLetter || $0.isNumber })
+        let y = Array(b.lowercased().filter { $0.isLetter || $0.isNumber })
+        if x == y { return true }
+        // الأرقام المختلفة تعني نصاً مختلفاً
+        if x.filter(\.isNumber) != y.filter(\.isNumber) { return false }
+        guard x.count > 12, abs(x.count - y.count) <= 2 else { return false }
+        let changes = y.difference(from: x).count
+        return changes <= max(2, x.count / 15)
+    }
+
+    /// يستبدل مصطلحات القاموس (سطر لكل مصطلح: Jason=جيسون)
+    func prepared(_ text: String) -> String {
+        var result = text
+        for row in profile.glossary.split(separator: "\n") {
+            let parts = row.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            guard parts.count == 2, !parts[0].isEmpty else { continue }
+            let pattern = "\\b" + NSRegularExpression.escapedPattern(for: parts[0]) + "\\b"
+            result = result.replacingOccurrences(
+                of: pattern, with: NSRegularExpression.escapedTemplate(for: parts[1]),
+                options: [.regularExpression, .caseInsensitive])
+        }
+        return result
+    }
+
     func deliver(_ translation: String, for line: Line) {
-        if cache.count > 500 { cache.removeAll() }
+        if cache.count > 800 { cache.removeAll() }
         cache[line.text] = translation
-        guard line.text == lastText else { return }
-        arabic = translation
+        guard isCurrent(line), !paused else { return }
         translateMs = Int(Date().timeIntervalSince(line.captured) * 1000)
         if sent.count > 50 { sent.removeAll() }
         sent[line.id] = line.captured
-        tv.send(["type": "sub", "id": line.id, "text": translation])
+        tv.send(["type": "sub", "slot": line.slot, "id": line.id, "text": translation,
+                 "original": showEnglish ? line.text : ""])
+        guard line.slot == 0 else { return }
+        arabic = translation
+        history.insert(Entry(english: line.text, arabic: translation), at: 0)
+        if history.count > 200 { history.removeLast() }
+        if speak { say(translation) }
     }
 
-    func sendTest() {
+    func say(_ text: String) {
+        voice.stopSpeaking(at: .immediate)
+        let utterance = AVSpeechUtterance(string: text)
+        utterance.voice = AVSpeechSynthesisVoice(language: "ar-SA")
+        utterance.rate = Float(speechRate)
+        voice.speak(utterance)
+    }
+
+    private func clear(_ slot: Int) {
+        latest[slot] = ""
+        if slot == 0 { arabic = "" }
         counter += 1
-        tv.send(["type": "sub", "id": counter, "text": "بَرق يعمل بنجاح ⚡"])
+        tv.send(["type": "sub", "slot": slot, "id": counter, "text": ""])
+    }
+
+    func clearAll() { (0..<3).forEach { clear($0) } }
+
+    func sendTest() {
+        for slot in 0..<3 {
+            counter += 1
+            tv.send(["type": "sub", "slot": slot, "id": counter, "text": "بَرق: \(slotNames[slot]) ⚡"])
+        }
+    }
+
+    var historyText: String {
+        history.reversed().map { "\($0.english)\n\($0.arabic)" }.joined(separator: "\n\n")
     }
 
     private func sendStyle() {
