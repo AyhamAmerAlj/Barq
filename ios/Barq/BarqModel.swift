@@ -67,6 +67,10 @@ final class BarqModel: ObservableObject {
     @Published var zoom = 1.0 { didSet { camera.setZoom(zoom) } }
     @Published var focusLocked = false { didSet { camera.setFocusLocked(focusLocked) } }
 
+    @Published var totalLines = UserDefaults.standard.integer(forKey: "totalLines")
+    @Published var totalSeconds = UserDefaults.standard.double(forKey: "totalSeconds")
+    private var sessionStart: Date?
+
     let camera = CameraService()
     private let tv = TVLink()
     private let voice = AVSpeechSynthesizer()
@@ -303,6 +307,8 @@ final class BarqModel: ObservableObject {
         history.insert(Entry(english: line.text, arabic: translation), at: 0)
         if history.count > 300 { history.removeLast() }
         saveHistory()
+        totalLines += 1
+        store("totalLines", totalLines)
         if speak { say(translation) }
     }
 
@@ -321,6 +327,21 @@ final class BarqModel: ObservableObject {
         editing = 0
         setBox(box)
         status = "تم تحديد مكان الحوار"
+    }
+
+    func beginSession() {
+        sessionStart = Date()
+        UIApplication.shared.isIdleTimerDisabled = true
+        camera.setRunning(true)
+    }
+
+    func endSession() {
+        if let start = sessionStart { totalSeconds += Date().timeIntervalSince(start) }
+        sessionStart = nil
+        store("totalSeconds", totalSeconds)
+        UIApplication.shared.isIdleTimerDisabled = false
+        camera.setRunning(false)
+        clearAll()
     }
 
     func calibrate() {

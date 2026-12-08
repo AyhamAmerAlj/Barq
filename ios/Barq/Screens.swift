@@ -2,12 +2,41 @@ import SwiftUI
 
 struct SettingsView: View {
     @ObservedObject var model: BarqModel
-    @Environment(\.dismiss) private var dismiss
-    @State private var newName = ""
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
+                Section("الترجمة") {
+                    NavigationLink { GameSettings(model: model) } label: {
+                        Label("اللعبة والقاموس", systemImage: "gamecontroller.fill")
+                    }
+                    NavigationLink { LookSettings(model: model) } label: {
+                        Label("شكل ومكان الترجمة", systemImage: "paintpalette.fill")
+                    }
+                    NavigationLink { VoiceSettings(model: model) } label: {
+                        Label("القراءة الصوتية", systemImage: "speaker.wave.2.fill")
+                    }
+                }
+                Section("الجهاز") {
+                    NavigationLink { CameraSettings(model: model) } label: {
+                        Label("الكاميرا ودقة القراءة", systemImage: "camera.fill")
+                    }
+                    NavigationLink { TVSettings(model: model) } label: {
+                        Label("التلفزيون وقياس السرعة", systemImage: "tv.fill")
+                    }
+                }
+            }
+            .navigationTitle("الإعدادات")
+        }
+    }
+}
+
+struct GameSettings: View {
+    @ObservedObject var model: BarqModel
+    @State private var newName = ""
+
+    var body: some View {
+        Form {
                 Section("اللعبة") {
                     Picker("ملف اللعبة", selection: $model.current) {
                         ForEach(Array(model.profiles.enumerated()), id: \.element.id) { i, p in
@@ -39,13 +68,16 @@ struct SettingsView: View {
                         .frame(minHeight: 90)
                         .autocorrectionDisabled()
                 }
-                Section("الكاميرا") {
-                    VStack(alignment: .leading) {
-                        Text("التقريب: \(model.zoom, specifier: "%.1f")×")
-                        Slider(value: $model.zoom, in: 1...5)
-                    }
-                    Toggle("تثبيت التركيز", isOn: $model.focusLocked)
-                }
+        }
+        .navigationTitle("اللعبة والقاموس")
+    }
+}
+
+struct LookSettings: View {
+    @ObservedObject var model: BarqModel
+
+    var body: some View {
+        Form {
                 Section("مكان الترجمة على التلفزيون (اسحبها)") {
                     LayoutEditor(model: model)
                 }
@@ -73,10 +105,16 @@ struct SettingsView: View {
                     Toggle("عرض النص الأصلي تحت العربي", isOn: $model.showEnglish)
                     Button("إرسال جملة تجريبية") { model.sendTest() }
                 }
-                Section("دقة القراءة") {
-                    Toggle("تحسين الصورة قبل القراءة", isOn: $model.enhance)
-                    Toggle("إخفاء اسم المتكلم", isOn: $model.hideSpeaker)
-                }
+        }
+        .navigationTitle("شكل الترجمة")
+    }
+}
+
+struct VoiceSettings: View {
+    @ObservedObject var model: BarqModel
+
+    var body: some View {
+        Form {
                 Section("القراءة الصوتية") {
                     Toggle("قراءة الحوار بالعربي", isOn: $model.speak)
                     VStack(alignment: .leading) {
@@ -84,6 +122,37 @@ struct SettingsView: View {
                         Slider(value: $model.speechRate, in: 0.4...0.65)
                     }
                 }
+        }
+        .navigationTitle("الصوت")
+    }
+}
+
+struct CameraSettings: View {
+    @ObservedObject var model: BarqModel
+
+    var body: some View {
+        Form {
+                Section("الكاميرا") {
+                    VStack(alignment: .leading) {
+                        Text("التقريب: \(model.zoom, specifier: "%.1f")×")
+                        Slider(value: $model.zoom, in: 1...5)
+                    }
+                    Toggle("تثبيت التركيز", isOn: $model.focusLocked)
+                }
+                Section("دقة القراءة") {
+                    Toggle("تحسين الصورة قبل القراءة", isOn: $model.enhance)
+                    Toggle("إخفاء اسم المتكلم", isOn: $model.hideSpeaker)
+                }
+        }
+        .navigationTitle("الكاميرا والقراءة")
+    }
+}
+
+struct TVSettings: View {
+    @ObservedObject var model: BarqModel
+
+    var body: some View {
+        Form {
                 Section("قياس السرعة (مللي ثانية)") {
                     LabeledContent("قراءة النص", value: "\(model.ocrMs)")
                     LabeledContent("حتى انتهاء الترجمة", value: "\(model.translateMs)")
@@ -91,18 +160,16 @@ struct SettingsView: View {
                     Text(model.english).font(.footnote)
                 }
                 Section {
+                    Text(model.status)
                     Button("فصل التلفزيون", role: .destructive) { model.forgetTV() }
                 }
-            }
-            .navigationTitle("الإعدادات")
-            .toolbar { Button("تم") { dismiss() } }
         }
+        .navigationTitle("التلفزيون")
     }
 }
 
 struct HistoryView: View {
     @ObservedObject var model: BarqModel
-    @Environment(\.dismiss) private var dismiss
     @State private var onlyFavorites = false
 
     var body: some View {
@@ -134,7 +201,6 @@ struct HistoryView: View {
             .toolbar {
                 ShareLink(item: model.historyText) { Text("مشاركة") }
                 Button("مسح السجل") { model.clearHistory() }
-                Button("تم") { dismiss() }
             }
         }
     }

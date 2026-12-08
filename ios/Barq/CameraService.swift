@@ -16,6 +16,7 @@ final class CameraService: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private var tilt: [CGFloat]?
     private var words: [String] = []
     private var enhance = true
+    private var wanted = false
 
     private let queue = DispatchQueue(label: "barq.camera")
     private let output = AVCaptureVideoDataOutput()
@@ -43,6 +44,15 @@ final class CameraService: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     func setTilt(_ value: [CGFloat]?) { queue.async { self.tilt = value } }
     func setWords(_ value: [String]) { queue.async { self.words = value } }
     func setEnhance(_ value: Bool) { queue.async { self.enhance = value } }
+    func setRunning(_ value: Bool) {
+        queue.async {
+            self.wanted = value
+            guard !self.session.inputs.isEmpty else { return }
+            if value, !self.session.isRunning { self.session.startRunning() }
+            if !value, self.session.isRunning { self.session.stopRunning() }
+        }
+    }
+
     func calibrate() { queue.async { self.calibrateUntil = Date().addingTimeInterval(8) } }
 
     private func findScreen(_ handler: VNImageRequestHandler, width: CGFloat, height: CGFloat) {
@@ -180,7 +190,7 @@ final class CameraService: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         output.setSampleBufferDelegate(self, queue: queue)
         session.addOutput(output)
         session.commitConfiguration()
-        session.startRunning()
+        if wanted { session.startRunning() }
     }
 
     func captureOutput(_ o: AVCaptureOutput, didOutput sample: CMSampleBuffer, from c: AVCaptureConnection) {
