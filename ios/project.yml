@@ -13,13 +13,13 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.barq.app
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        MARKETING_VERSION: "5.0"
+        MARKETING_VERSION: "6.0"
         CURRENT_PROJECT_VERSION: "1"
     info:
       path: Barq/Info.plist
       properties:
-        CFBundleDisplayName: بَرق
-        CFBundleShortVersionString: "5.0"
+        CFBundleDisplayName: "BARQ | بَـرق"
+        CFBundleShortVersionString: "6.0"
         CFBundleVersion: "1"
         UILaunchScreen: {}
         CADisableMinimumFrameDurationOnPhone: true
@@ -27,5 +27,7 @@ targets:
         UIRequiresFullScreen: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeRight]
         NSCameraUsageDescription: نحتاج الكاميرا لقراءة ترجمة اللعبة من الشاشة
+        NSMicrophoneUsageDescription: نحتاج المايك لسماع حوار اللعبة وترجمته
+        NSSpeechRecognitionUsageDescription: نحوّل كلام اللعبة إلى نص لترجمته
         NSLocalNetworkUsageDescription: نحتاج الشبكة المحلية لإرسال الترجمة إلى التلفزيون
         NSAppTransportSecurity: { NSAllowsLocalNetworking: true }

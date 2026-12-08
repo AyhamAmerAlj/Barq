@@ -29,8 +29,6 @@ enum Recap {
     }
 
     static func summarize(_ lines: [String], game: String, key: String, model: String) async throws -> String {
-        let path = "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent"
-        guard let url = URL(string: path) else { throw Failure(errorDescription: "اسم النموذج غير صحيح") }
         let prompt = """
         هذه حوارات من لعبة \(game) بالترتيب الزمني (قد تحتوي أخطاء قراءة).
         لخّص بالعربية ما حدث في القصة في نقاط قصيرة، ثم اذكر المهمة الأخيرة إن وضحت.
@@ -38,7 +36,28 @@ enum Recap {
 
         \(lines.joined(separator: "\n"))
         """
-        var request = URLRequest(url: url)
+        return try await generate(prompt, key: key, model: model, timeout: 40)
+    }
+
+    static func translate(_ line: String, context: [String], game: String,
+                          key: String, model: String) async throws -> String {
+        let prompt = """
+        أنت مترجم ألعاب فيديو. ترجم السطر الأخير إلى اللهجة العراقية الطبيعية بنفس نبرة المتكلم.
+        أرجع الترجمة فقط بدون شرح أو علامات اقتباس.
+        اللعبة: \(game)
+        حوارات سابقة للسياق:
+        \(context.joined(separator: "\n"))
+        السطر المطلوب:
+        \(line)
+        """
+        return try await generate(prompt, key: key, model: model, timeout: 3)
+    }
+
+    private static func generate(_ prompt: String, key: String, model: String,
+                                 timeout: TimeInterval) async throws -> String {
+        let path = "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent"
+        guard let url = URL(string: path) else { throw Failure(errorDescription: "اسم النموذج غير صحيح") }
+        var request = URLRequest(url: url, timeoutInterval: timeout)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
@@ -53,6 +72,7 @@ enum Recap {
         let content = (json?["candidates"] as? [[String: Any]])?.first?["content"] as? [String: Any]
         let parts = content?["parts"] as? [[String: Any]] ?? []
         let text = parts.compactMap { $0["text"] as? String }.joined()
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { throw Failure(errorDescription: "لم يصل رد") }
         return text
     }

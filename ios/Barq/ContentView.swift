@@ -6,6 +6,7 @@ struct ContentView: View {
     @State private var config: TranslationSession.Configuration?
     @State private var live = false
     @State private var splash = true
+    @AppStorage("seenGuide") private var seenGuide = false
 
     var body: some View {
         ZStack {
@@ -23,6 +24,10 @@ struct ContentView: View {
                         .tabItem { Label("الإعدادات", systemImage: "gearshape.fill") }
                 }
             }
+            if !seenGuide {
+                GuideView { seenGuide = true }
+                    .background(Color(hex: "#0B1538").ignoresSafeArea())
+            }
             if splash { Splash().transition(.opacity) }
         }
         .task {
@@ -39,8 +44,12 @@ struct ContentView: View {
             for await line in lines {
                 guard model.isCurrent(line) else { continue }
                 do {
-                    let result = try await session.translate(model.prepared(line.text))
-                    model.deliver(result.targetText, for: line)
+                    if let smart = await model.aiTranslation(line) {
+                        model.deliver(smart, for: line)
+                    } else {
+                        let result = try await session.translate(model.prepared(line.text))
+                        model.deliver(result.targetText, for: line)
+                    }
                 } catch {
                     model.status = "خطأ ترجمة: \(error.localizedDescription)"
                 }

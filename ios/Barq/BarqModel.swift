@@ -70,6 +70,17 @@ final class BarqModel: ObservableObject {
     @Published var totalLines = UserDefaults.standard.integer(forKey: "totalLines")
     @Published var totalSeconds = UserDefaults.standard.double(forKey: "totalSeconds")
     private var sessionStart: Date?
+    /// text: الكتابة، voice: الصوت، auto: الكتابة وإن غابت فالصوت
+    @Published var source = UserDefaults.standard.string(forKey: "source") ?? "text" {
+        didSet { store("source", source); clearAll(); if sessionStart != nil { updateListener() } }
+    }
+    @Published var iraqi = UserDefaults.standard.bool(forKey: "iraqi") {
+        didSet { store("iraqi", iraqi); cache.removeAll(); aiPausedUntil = .distantPast }
+    }
+    private let listener = SpeechListener()
+    private var lastWritten = Date.distantPast
+    private var fromVoice = false
+    private var aiPausedUntil = Date.distantPast
 
     let camera = CameraService()
     private let tv = TVLink()
@@ -191,6 +202,12 @@ final class BarqModel: ObservableObject {
         camera.onDetected = { [weak self] rect in
             Task { @MainActor in self?.detected(rect) }
         }
+        listener.onSentence = { [weak self] text in
+            Task { @MainActor in self?.heard(text) }
+        }
+        listener.onProblem = { [weak self] message in
+            Task { @MainActor in self?.status = message }
+        }
         camera.start()
         if let saved = UserDefaults.standard.string(forKey: "tv") { pair(saved) }
     }
@@ -247,9 +264,56 @@ final class BarqModel: ObservableObject {
         return letters >= 2 && letters * 2 >= visible ? text : ""
     }
 
+    private func updateListener() {
+        if source == "text" { listener.stop() } else { listener.start(language: language) }
+    }
+
+    private func heard(_ sentence: String) {
+        guard !paused, !voice.isSpeaking else { return }
+        // في الوضع التلقائي الأولوية للنص المكتوب
+        if source == "auto", Date().timeIntervalSince(lastWritten) < 4 { return }
+        latest[0] = sentence
+        english = sentence
+        fromVoice = true
+        counter += 1
+        let id = counter
+        let line = Line(id: id, slot: 0, text: sentence, captured: Date())
+        if let hit = cache[sentence] { deliver(hit, for: line) }
+        else { continuation?.yield(line) }
+        let seconds = max(4.0, Double(sentence.split(separator: " ").count) * 0.45)
+        Task {
+            try? await Task.sleep(for: .seconds(seconds))
+            if self.fromVoice, self.latest[0] == sentence { self.clear(0) }
+        }
+    }
+
+    /// ترجمة عراقية بالذكاء الاصطناعي، وترجع nil لنستخدم ترجمة Apple
+    func aiTranslation(_ line: Line) async -> String? {
+        let key = Keychain.read()
+        guard iraqi, !key.isEmpty, Date() > aiPausedUntil else { return nil }
+        let context = history.prefix(4).reversed().map(\.english)
+        let name = UserDefaults.standard.string(forKey: "aiModel") ?? "gemini-flash-latest"
+        do {
+            return try await Recap.translate(prepared(line.text), context: context,
+                                             game: profile.name, key: key, model: name)
+        } catch {
+            aiPausedUntil = Date().addingTimeInterval(30)
+            status = "الذكاء الاصطناعي متأخر، نستخدم ترجمة Apple"
+            return nil
+        }
+    }
+
     private func handle(_ slot: Int, _ raw: String, captured: Date, ms: Int) {
         guard !paused else { return }
         let text = cleaned(raw)
+        if slot == 0 {
+            if source == "voice" { return }
+            if text.isEmpty, fromVoice { return }
+            if !text.isEmpty {
+                lastWritten = Date()
+                fromVoice = false
+            }
+        }
         ocrMs = ms
         if text.isEmpty {
             if !latest[slot].isEmpty, Date().timeIntervalSince(lastSeen[slot]) > 1.2 { clear(slot) }
@@ -333,6 +397,7 @@ final class BarqModel: ObservableObject {
         sessionStart = Date()
         UIApplication.shared.isIdleTimerDisabled = true
         camera.setRunning(true)
+        updateListener()
     }
 
     func endSession() {
@@ -341,6 +406,7 @@ final class BarqModel: ObservableObject {
         store("totalSeconds", totalSeconds)
         UIApplication.shared.isIdleTimerDisabled = false
         camera.setRunning(false)
+        listener.stop()
         clearAll()
     }
 
@@ -386,6 +452,12 @@ final class BarqModel: ObservableObject {
 
     func say(_ text: String) {
         voice.stopSpeaking(at: .immediate)
+        listener.muted = true
+        Task {
+            try? await Task.sleep(for: .milliseconds(300))
+            while self.voice.isSpeaking { try? await Task.sleep(for: .milliseconds(200)) }
+            self.listener.muted = false
+        }
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = AVSpeechSynthesisVoice(language: "ar-SA")
         utterance.rate = Float(speechRate)

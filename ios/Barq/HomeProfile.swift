@@ -43,6 +43,21 @@ struct HomeView: View {
                     .padding()
                     .glass()
 
+                    Picker("مصدر الترجمة", selection: $model.source) {
+                        Text("الكتابة").tag("text")
+                        Text("الصوت").tag("voice")
+                        Text("تلقائي").tag("auto")
+                    }
+                    .pickerStyle(.segmented)
+
+                    VStack(alignment: .leading) {
+                        Toggle("ترجمة عراقية بالذكاء الاصطناعي", isOn: $model.iraqi)
+                        Text("تحتاج مفتاح Gemini من شاشة القصة، وترسل نص الحوار إلى Google")
+                            .font(.custom("Cairo", size: 11)).foregroundStyle(.secondary)
+                    }
+                    .padding()
+                    .glass()
+
                     Button { showRecap = true } label: {
                         Label("شنو صار بالقصة؟", systemImage: "book.fill")
                             .frame(maxWidth: .infinity)
@@ -57,7 +72,7 @@ struct HomeView: View {
             }
             .background(LinearGradient(colors: [Color(hex: "#0B1538"), .black],
                                        startPoint: .top, endPoint: .bottom).ignoresSafeArea())
-            .navigationTitle("بَرق")
+            .navigationTitle("BARQ | بَـرق")
             .sheet(isPresented: $showRecap) {
                 RecapView(model: model).environment(\.layoutDirection, .rightToLeft)
             }
@@ -71,6 +86,7 @@ struct ProfileView: View {
     @AppStorage("userName") private var name = ""
     @AppStorage("avatar") private var avatar = Data()
     @State private var picked: PhotosPickerItem?
+    @AppStorage("seenGuide") private var seenGuide = true
 
     var body: some View {
         NavigationStack {
@@ -91,6 +107,9 @@ struct ProfileView: View {
                     }
                     .frame(maxWidth: .infinity)
                     TextField("اسمك", text: $name)
+                }
+                Section {
+                    Button("عرض شرح الاستخدام") { seenGuide = false }
                 }
                 Section("إحصائياتك") {
                     LabeledContent("حوارات مترجمة", value: "\(model.totalLines)")

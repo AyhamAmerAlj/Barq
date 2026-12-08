@@ -56,6 +56,14 @@ struct LiveView: View {
                     Button("توفير") { saver = true }
                 }
 
+                Picker("المصدر", selection: $model.source) {
+                    Text("الكتابة").tag("text")
+                    Text("الصوت 🎙").tag("voice")
+                    Text("تلقائي").tag("auto")
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 320)
+
                 Picker("المربع", selection: $model.editing) {
                     ForEach(0..<3, id: \.self) { Text(slotNames[$0]).tag($0) }
                 }

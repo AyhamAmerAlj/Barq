@@ -190,6 +190,10 @@ struct HistoryView: View {
                         }
                         .onTapGesture { model.say(entry.arabic) }
                         Spacer()
+                        NavigationLink { LearnView(entry: entry, model: model) } label: {
+                            Text("تعلّم").font(.footnote)
+                        }
+                        .fixedSize()
                         Button { model.toggleFavorite(entry) } label: {
                             Image(systemName: model.isFavorite(entry) ? "star.fill" : "star")
                         }

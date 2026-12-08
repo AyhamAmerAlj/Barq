@@ -174,6 +174,7 @@ final class CameraService: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     }
 
     private func configure() {
+        session.automaticallyConfiguresApplicationAudioSession = false
         session.beginConfiguration()
         session.sessionPreset = .hd1920x1080
         guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
