@@ -39,7 +39,7 @@ final class BarqModel: ObservableObject {
     @Published var editing = 0
     @Published var paused = false { didSet { if paused { clearAll() } } }
 
-    @Published var profiles: [Profile] { didSet { saveProfiles() } }
+    @Published var profiles: [Profile] { didSet { saveProfiles(); clearDisabled() } }
     @Published var current: Int { didSet { store("current", current); cache.removeAll(); clearAll() } }
 
     @Published var textSize: Double { didSet { store("size", textSize); sendStyle() } }
@@ -85,6 +85,10 @@ final class BarqModel: ObservableObject {
     }
 
     private func store(_ key: String, _ value: Any) { UserDefaults.standard.set(value, forKey: key) }
+
+    private func clearDisabled() {
+        for slot in 0..<3 where !profile.enabled[slot] && !latest[slot].isEmpty { clear(slot) }
+    }
 
     private func saveProfiles() {
         if let data = try? JSONEncoder().encode(profiles) { store("profiles", data) }
@@ -198,7 +202,8 @@ final class BarqModel: ObservableObject {
         if x == y { return true }
         // الأرقام المختلفة تعني نصاً مختلفاً
         if x.filter(\.isNumber) != y.filter(\.isNumber) { return false }
-        guard x.count > 12, abs(x.count - y.count) <= 2 else { return false }
+        // تساوي الطول فقط: النص الذي يُكتب تدريجياً يجب أن يتحدّث
+        guard x.count > 12, x.count == y.count else { return false }
         let changes = y.difference(from: x).count
         return changes <= max(2, x.count / 15)
     }
