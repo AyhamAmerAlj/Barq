@@ -1,0 +1,52 @@
+name: Build BARQ
+on:
+  push:
+  workflow_dispatch:
+
+env:
+  FONT_URL: https://raw.githubusercontent.com/google/fonts/main/ofl/cairo/Cairo%5Bslnt%2Cwght%5D.ttf
+
+jobs:
+  ios:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Font
+        run: mkdir -p ios/Barq/Fonts && curl -fL "$FONT_URL" -o ios/Barq/Fonts/Cairo.ttf
+      - name: Generate project
+        run: brew install xcodegen && cd ios && xcodegen generate
+      - name: Build
+        run: |
+          cd ios
+          xcodebuild -project Barq.xcodeproj -scheme Barq -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - name: Package ipa
+        run: |
+          mkdir Payload
+          cp -R ios/build/Build/Products/Release-iphoneos/Barq.app Payload/
+          zip -r BARQ.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BARQ-ipa
+          path: BARQ.ipa
+
+  android-tv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Font
+        run: mkdir -p tv/app/src/main/res/font && curl -fL "$FONT_URL" -o tv/app/src/main/res/font/cairo.ttf
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+      - name: Build
+        run: cd tv && gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BARQ-tv-apk
+          path: tv/app/build/outputs/apk/debug/app-debug.apk
