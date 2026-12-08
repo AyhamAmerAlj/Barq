@@ -46,27 +46,36 @@ struct SettingsView: View {
                     }
                     Toggle("تثبيت التركيز", isOn: $model.focusLocked)
                 }
-                Section("شكل الترجمة على التلفزيون") {
+                Section("مكان الترجمة على التلفزيون (اسحبها)") {
+                    LayoutEditor(model: model)
+                }
+                Section("شكل الترجمة") {
                     VStack(alignment: .leading) {
                         Text("حجم الخط: \(Int(model.textSize))")
                         Slider(value: $model.textSize, in: 18...60, step: 1)
                     }
-                    Picker("اللون", selection: $model.colorHex) {
-                        Text("أبيض").tag("#FFFFFF")
-                        Text("أصفر").tag("#FFD60A")
-                        Text("سماوي").tag("#64D2FF")
-                        Text("أخضر").tag("#30D158")
-                    }
+                    ColorPicker("لون الخط", selection: Binding(
+                        get: { Color(hex: model.colorHex) },
+                        set: { model.colorHex = $0.hex }), supportsOpacity: false)
+                    ColorPicker("لون الخلفية", selection: Binding(
+                        get: { Color(hex: model.backgroundHex) },
+                        set: { model.backgroundHex = $0.hex }), supportsOpacity: false)
                     VStack(alignment: .leading) {
                         Text("عتمة الخلفية")
                         Slider(value: $model.background, in: 0...1)
                     }
                     VStack(alignment: .leading) {
-                        Text("ارتفاع الحوار عن أسفل الشاشة")
-                        Slider(value: $model.position, in: 0...0.8)
+                        Text("استدارة الحواف")
+                        Slider(value: $model.corner, in: 0...40)
                     }
+                    Toggle("خط عريض", isOn: $model.bold)
+                    Toggle("ظل للخط", isOn: $model.shadow)
                     Toggle("عرض النص الأصلي تحت العربي", isOn: $model.showEnglish)
                     Button("إرسال جملة تجريبية") { model.sendTest() }
+                }
+                Section("دقة القراءة") {
+                    Toggle("تحسين الصورة قبل القراءة", isOn: $model.enhance)
+                    Toggle("إخفاء اسم المتكلم", isOn: $model.hideSpeaker)
                 }
                 Section("القراءة الصوتية") {
                     Toggle("قراءة الحوار بالعربي", isOn: $model.speak)
@@ -124,7 +133,7 @@ struct HistoryView: View {
             .navigationTitle("الحوارات")
             .toolbar {
                 ShareLink(item: model.historyText) { Text("مشاركة") }
-                Button("مسح السجل") { model.history.removeAll() }
+                Button("مسح السجل") { model.clearHistory() }
                 Button("تم") { dismiss() }
             }
         }

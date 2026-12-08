@@ -8,6 +8,8 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -41,6 +43,7 @@ class OverlayService : Service() {
     private val labels = mutableListOf<TextView>()
     private val params = mutableListOf<WindowManager.LayoutParams>()
     private var server: WebSocketServer? = null
+    private val places = floatArrayOf(0.5f, 0.86f, 0.8f, 0.15f, 0.2f, 0.15f)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -79,13 +82,7 @@ class OverlayService : Service() {
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = when (slot) {
-                0 -> Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                1 -> Gravity.TOP or Gravity.RIGHT
-                else -> Gravity.TOP or Gravity.LEFT
-            }
-            x = if (slot == 0) 0 else (screen.widthPixels * 0.03).toInt()
-            y = (screen.heightPixels * if (slot == 0) 0.08 else 0.12).toInt()
+            gravity = Gravity.TOP or Gravity.LEFT
         }
         labels.add(label)
         params.add(layout)
@@ -134,21 +131,50 @@ class OverlayService : Service() {
                 }
                 label.text = shown
                 label.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+                if (text.isNotEmpty()) place(json.optInt("slot", 0))
             }
             "style" -> {
                 val size = json.optDouble("size", 32.0).toFloat()
-                val color = try { Color.parseColor(json.optString("color", "#FFFFFF")) }
-                    catch (e: IllegalArgumentException) { Color.WHITE }
+                val color = parse(json.optString("color"), Color.WHITE)
+                val base = parse(json.optString("backgroundColor"), Color.BLACK)
                 val alpha = (json.optDouble("background", 0.6) * 255).toInt().coerceIn(0, 255)
+                val density = resources.displayMetrics.density
+                val radius = json.optDouble("corner", 16.0).toFloat() * density
+                val cairo = resources.getFont(R.font.cairo)
                 labels.forEachIndexed { slot, label ->
                     label.textSize = if (slot == 0) size else size * 0.7f
                     label.setTextColor(color)
-                    label.setBackgroundColor(Color.argb(alpha, 0, 0, 0))
+                    label.background = GradientDrawable().apply {
+                        setColor(Color.argb(alpha, Color.red(base), Color.green(base), Color.blue(base)))
+                        cornerRadius = radius
+                    }
+                    label.setTypeface(cairo, if (json.optBoolean("bold")) Typeface.BOLD else Typeface.NORMAL)
+                    label.setShadowLayer(if (json.optBoolean("shadow", true)) 6f else 0f, 0f, 2f, Color.BLACK)
                 }
-                params[0].y = (json.optDouble("position", 0.08) * resources.displayMetrics.heightPixels).toInt()
-                windows.updateViewLayout(labels[0], params[0])
+                val array = json.optJSONArray("places")
+                if (array != null && array.length() == 6) {
+                    for (i in 0..5) places[i] = array.optDouble(i, places[i].toDouble()).toFloat()
+                }
+                for (slot in 0..2) place(slot)
             }
         }
+    }
+
+    private fun parse(value: String, fallback: Int): Int =
+        try { Color.parseColor(value) } catch (e: IllegalArgumentException) { fallback }
+
+    // يضع مركز الترجمة عند النقطة المختارة دون الخروج من الشاشة
+    private fun place(slot: Int) {
+        val screen = resources.displayMetrics
+        val label = labels[slot]
+        label.measure(
+            View.MeasureSpec.makeMeasureSpec(screen.widthPixels, View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.makeMeasureSpec(screen.heightPixels, View.MeasureSpec.AT_MOST))
+        val maxX = (screen.widthPixels - label.measuredWidth).coerceAtLeast(0)
+        val maxY = (screen.heightPixels - label.measuredHeight).coerceAtLeast(0)
+        params[slot].x = (places[slot * 2] * screen.widthPixels - label.measuredWidth / 2).toInt().coerceIn(0, maxX)
+        params[slot].y = (places[slot * 2 + 1] * screen.heightPixels - label.measuredHeight / 2).toInt().coerceIn(0, maxY)
+        windows.updateViewLayout(label, params[slot])
     }
 
     override fun onDestroy() {

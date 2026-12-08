@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreImage
 import SwiftUI
 import Vision
 
@@ -10,6 +11,11 @@ final class CameraService: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     var onDetected: ((CGRect?) -> Void)?
     var toViewRect: ((CGRect) -> CGRect)?
     private var detectUntil: Date?
+    var onCalibrated: ((CGRect?, [CGFloat]) -> Void)?
+    private var calibrateUntil: Date?
+    private var tilt: [CGFloat]?
+    private var words: [String] = []
+    private var enhance = true
 
     private let queue = DispatchQueue(label: "barq.camera")
     private let output = AVCaptureVideoDataOutput()
@@ -32,6 +38,69 @@ final class CameraService: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
             self.regions = new.mapValues { $0.intersection(unit) }.filter { !$0.value.isEmpty }
         }
+    }
+
+    func setTilt(_ value: [CGFloat]?) { queue.async { self.tilt = value } }
+    func setWords(_ value: [String]) { queue.async { self.words = value } }
+    func setEnhance(_ value: Bool) { queue.async { self.enhance = value } }
+    func calibrate() { queue.async { self.calibrateUntil = Date().addingTimeInterval(8) } }
+
+    private func findScreen(_ handler: VNImageRequestHandler, width: CGFloat, height: CGFloat) {
+        let request = VNDetectRectanglesRequest()
+        request.minimumSize = 0.35
+        request.minimumAspectRatio = 0.4
+        request.maximumAspectRatio = 0.75
+        request.minimumConfidence = 0.6
+        request.maximumObservations = 5
+        request.quadratureTolerance = 25
+        try? handler.perform([request])
+        let found: [VNRectangleObservation] = request.results ?? []
+        guard let tv = found.max(by: { a, b in
+            a.boundingBox.width * a.boundingBox.height < b.boundingBox.width * b.boundingBox.height
+        }) else { return }
+        func slope(_ a: CGPoint, _ b: CGPoint) -> CGFloat {
+            let dx: CGFloat = max((b.x - a.x) * width, 1)
+            return (b.y - a.y) * height / dx
+        }
+        let top: CGFloat = slope(tv.topLeft, tv.topRight)
+        let bottom: CGFloat = slope(tv.bottomLeft, tv.bottomRight)
+        let topY: CGFloat = (tv.topLeft.y + tv.topRight.y) / 2
+        let bottomY: CGFloat = (tv.bottomLeft.y + tv.bottomRight.y) / 2
+        let box = tv.boundingBox
+        calibrateUntil = nil
+        onCalibrated?(CGRect(x: box.minX, y: 1 - box.maxY, width: box.width, height: box.height),
+                      [top, bottom, topY, bottomY])
+    }
+
+    /// يقص المنطقة ويعدل ميلانها ويقوي تباينها قبل القراءة
+    private func prepare(_ pixels: CVPixelBuffer, _ region: CGRect) -> CIImage {
+        let source = CIImage(cvPixelBuffer: pixels)
+        let w: CGFloat = source.extent.width
+        let h: CGFloat = source.extent.height
+        let rect = CGRect(x: region.minX * w, y: (1 - region.maxY) * h,
+                          width: region.width * w, height: region.height * h)
+        var image: CIImage
+        if let t = tilt, t.count == 4, t[2] > t[3] {
+            let ratio: CGFloat = min(max((rect.midY / h - t[3]) / (t[2] - t[3]), 0), 1)
+            let slope: CGFloat = t[1] + (t[0] - t[1]) * ratio
+            let rise: CGFloat = slope * rect.width / 2
+            image = source.applyingFilter("CIPerspectiveCorrection", parameters: [
+                "inputTopLeft": CIVector(x: rect.minX, y: rect.maxY - rise),
+                "inputTopRight": CIVector(x: rect.maxX, y: rect.maxY + rise),
+                "inputBottomLeft": CIVector(x: rect.minX, y: rect.minY - rise),
+                "inputBottomRight": CIVector(x: rect.maxX, y: rect.minY + rise)
+            ])
+        } else {
+            image = source.cropped(to: rect)
+        }
+        if enhance {
+            image = image.applyingFilter("CIColorControls", parameters: [
+                kCIInputSaturationKey: 0.0, kCIInputContrastKey: 1.25])
+            if image.extent.height < 200 {
+                image = image.transformed(by: CGAffineTransform(scaleX: 2, y: 2))
+            }
+        }
+        return image
     }
 
     func detectSubtitle() {
@@ -140,6 +209,16 @@ final class CameraService: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             }
         }
 
+        if let deadline = calibrateUntil {
+            if now > deadline {
+                calibrateUntil = nil
+                onCalibrated?(nil, [])
+            } else {
+                findScreen(handler, width: CGFloat(CVPixelBufferGetWidth(pixels)),
+                           height: CGFloat(CVPixelBufferGetHeight(pixels)))
+            }
+        }
+
         for slot in regions.keys.sorted() {
             guard let region = regions[slot] else { continue }
             // الحوار له الأولوية، والمربعات الأخرى تُفحص أقل
@@ -153,18 +232,18 @@ final class CameraService: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             guard changed || now.timeIntervalSince(last) > (slot == 0 ? 0.5 : 1.5) else { continue }
             previous[slot] = current
             lastOCR[slot] = now
-            read(handler, slot: slot, region: region, captured: now)
+            read(pixels, slot: slot, region: region, captured: now)
         }
     }
 
-    private func read(_ handler: VNImageRequestHandler, slot: Int, region: CGRect, captured: Date) {
+    private func read(_ pixels: CVPixelBuffer, slot: Int, region: CGRect, captured: Date) {
         let started = Date()
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.recognitionLanguages = [language]
         request.usesLanguageCorrection = true
-        request.regionOfInterest = CGRect(x: region.minX, y: 1 - region.maxY,
-                                          width: region.width, height: region.height)
+        request.customWords = words
+        let handler = VNImageRequestHandler(ciImage: prepare(pixels, region), orientation: .up)
         try? handler.perform([request])
         let text = (request.results ?? [])
             .sorted { $0.boundingBox.midY > $1.boundingBox.midY }

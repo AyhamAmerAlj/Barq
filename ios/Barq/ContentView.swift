@@ -11,6 +11,8 @@ struct ContentView: View {
     @State private var dragBox: CGRect?
     @State private var saver = false
     @State private var cinema = false
+    @State private var showRecap = false
+    @State private var splash = true
 
     var body: some View {
         ZStack {
@@ -42,23 +44,24 @@ struct ContentView: View {
             .ignoresSafeArea()
 
             VStack(spacing: 8) {
-                HStack {
-                    Text("بَرق").font(.custom("Cairo", size: 24)).bold().foregroundStyle(.yellow)
-                    Text("\(model.profile.name) • \(model.status)").font(.custom("Cairo", size: 12))
+                HStack(spacing: 8) {
+                    Text("بَرق").font(.custom("Cairo", size: 22)).bold().foregroundStyle(.yellow)
+                    Text("\(model.profile.name) • \(model.status)")
+                        .font(.custom("Cairo", size: 12)).lineLimit(1)
                     Spacer()
                     Button(model.paused ? "استئناف" : "إيقاف") { model.paused.toggle() }
+                    Button("القصة") { showRecap = true }
                     Button("السجل") { showHistory = true }
-                    Button("توفير") { saver = true }
                     Button("الإعدادات") { showSettings = true }
                 }
-                .buttonStyle(.borderedProminent).tint(.indigo)
 
-                HStack {
-                    Button("⚡ تحديد تلقائي") { model.autoDetect() }.disabled(model.detecting)
+                HStack(spacing: 8) {
+                    Button("معايرة التلفزيون") { model.calibrate() }.disabled(model.detecting)
+                    Button("⚡ تحديد الحوار") { model.autoDetect() }.disabled(model.detecting)
                     Button("أعد الجملة") { model.repeatLast() }
-                    Button("وضع العاصفة") { cinema = true }
+                    Button("وضع العاصفة") { withAnimation(.smooth) { cinema = true } }
+                    Button("توفير") { saver = true }
                 }
-                .buttonStyle(.bordered).tint(.yellow)
 
                 Picker("المربع", selection: $model.editing) {
                     ForEach(0..<3, id: \.self) { Text(slotNames[$0]).tag($0) }
@@ -71,14 +74,19 @@ struct ContentView: View {
                     Text(model.arabic)
                         .font(.custom("Cairo", size: 22))
                         .multilineTextAlignment(.center)
-                        .padding(10)
-                        .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 10))
+                        .padding(.horizontal, 18).padding(.vertical, 10)
+                        .glass()
+                        .id(model.arabic)
+                        .transition(.blurReplace)
                 }
             }
+            .buttonStyle(GlassButton())
+            .animation(.smooth(duration: 0.2), value: model.arabic)
             .padding()
 
             if cinema {
-                StormView(model: model) { cinema = false }
+                StormView(model: model) { withAnimation(.smooth) { cinema = false } }
+                    .transition(.opacity)
             }
 
             if saver {
@@ -86,6 +94,15 @@ struct ContentView: View {
                     .overlay(Text("وضع التوفير - المس للرجوع").foregroundStyle(.gray.opacity(0.5)))
                     .onTapGesture { saver = false }
             }
+
+            if splash { Splash().transition(.opacity) }
+        }
+        .task {
+            try? await Task.sleep(for: .seconds(1.2))
+            withAnimation(.smooth) { splash = false }
+        }
+        .sheet(isPresented: $showRecap) {
+            RecapView(model: model).environment(\.layoutDirection, .rightToLeft)
         }
         .sheet(isPresented: $showSettings) {
             SettingsView(model: model).environment(\.layoutDirection, .rightToLeft)

@@ -23,6 +23,8 @@ struct Profile: Codable, Identifiable {
                  CGRect(x: 460, y: 60, width: 220, height: 90)]
     var enabled = [true, false, false]
     var glossary = ""
+    /// ميل التلفزيون من المعايرة: [ميل الأعلى، ميل الأسفل، ارتفاع الأعلى، ارتفاع الأسفل]
+    var tilt: [CGFloat]?
 }
 
 let slotNames = ["الحوار", "المهمة", "إضافي"]
@@ -43,13 +45,21 @@ final class BarqModel: ObservableObject {
     }
     @Published var paused = false { didSet { if paused { clearAll() } } }
 
-    @Published var profiles: [Profile] { didSet { saveProfiles(); clearDisabled() } }
-    @Published var current: Int { didSet { store("current", current); cache.removeAll(); clearAll() } }
+    @Published var profiles: [Profile] { didSet { saveProfiles(); clearDisabled(); syncCamera() } }
+    @Published var current: Int { didSet { store("current", current); cache.removeAll(); clearAll(); history = Self.loadHistory(profile.id); syncCamera() } }
 
     @Published var textSize: Double { didSet { store("size", textSize); sendStyle() } }
     @Published var colorHex: String { didSet { store("color", colorHex); sendStyle() } }
     @Published var background: Double { didSet { store("bg", background); sendStyle() } }
-    @Published var position: Double { didSet { store("pos", position); sendStyle() } }
+    @Published var backgroundHex: String { didSet { store("bgColor", backgroundHex); sendStyle() } }
+    @Published var bold: Bool { didSet { store("bold", bold); sendStyle() } }
+    @Published var shadow: Bool { didSet { store("shadow", shadow); sendStyle() } }
+    @Published var corner: Double { didSet { store("corner", corner); sendStyle() } }
+    @Published var places: [CGPoint] {
+        didSet { store("places", places.flatMap { [Double($0.x), Double($0.y)] }); sendStyle() }
+    }
+    @Published var hideSpeaker: Bool { didSet { store("hideSpeaker", hideSpeaker) } }
+    @Published var enhance: Bool { didSet { store("enhance", enhance); camera.setEnhance(enhance) } }
     @Published var showEnglish: Bool { didSet { store("showEnglish", showEnglish) } }
     @Published var speak: Bool { didSet { store("speak", speak); if !speak { voice.stopSpeaking(at: .immediate) } } }
     @Published var speechRate: Double { didSet { store("rate", speechRate) } }
@@ -81,12 +91,43 @@ final class BarqModel: ObservableObject {
         textSize = d.object(forKey: "size") as? Double ?? 32
         colorHex = d.string(forKey: "color") ?? "#FFFFFF"
         background = d.object(forKey: "bg") as? Double ?? 0.6
-        position = d.object(forKey: "pos") as? Double ?? 0.08
+        backgroundHex = d.string(forKey: "bgColor") ?? "#000000"
+        bold = d.bool(forKey: "bold")
+        shadow = d.object(forKey: "shadow") as? Bool ?? true
+        corner = d.object(forKey: "corner") as? Double ?? 16
+        let p = d.array(forKey: "places") as? [Double] ?? []
+        places = p.count == 6
+            ? [CGPoint(x: p[0], y: p[1]), CGPoint(x: p[2], y: p[3]), CGPoint(x: p[4], y: p[5])]
+            : [CGPoint(x: 0.5, y: 0.86), CGPoint(x: 0.8, y: 0.15), CGPoint(x: 0.2, y: 0.15)]
+        hideSpeaker = d.bool(forKey: "hideSpeaker")
+        enhance = d.object(forKey: "enhance") as? Bool ?? true
         showEnglish = d.bool(forKey: "showEnglish")
         speak = d.bool(forKey: "speak")
         speechRate = d.object(forKey: "rate") as? Double ?? 0.55
         language = d.string(forKey: "lang") ?? "en-US"
+        history = Self.loadHistory(list[min(max(d.integer(forKey: "current"), 0), list.count - 1)].id)
         favorites = d.data(forKey: "favorites").flatMap { try? JSONDecoder().decode([Entry].self, from: $0) } ?? []
+    }
+
+    private static func loadHistory(_ id: UUID) -> [Entry] {
+        UserDefaults.standard.data(forKey: "history-\(id)")
+            .flatMap { try? JSONDecoder().decode([Entry].self, from: $0) } ?? []
+    }
+
+    private func saveHistory() {
+        if let data = try? JSONEncoder().encode(history) { store("history-\(profile.id)", data) }
+    }
+
+    func clearHistory() {
+        history.removeAll()
+        saveHistory()
+    }
+
+    private func syncCamera() {
+        camera.setTilt(profile.tilt)
+        let words = profile.glossary.split(separator: "\n")
+            .compactMap { $0.split(separator: "=").first.map { $0.trimmingCharacters(in: .whitespaces) } }
+        camera.setWords(words)
     }
 
     private func store(_ key: String, _ value: Any) { UserDefaults.standard.set(value, forKey: key) }
@@ -123,6 +164,11 @@ final class BarqModel: ObservableObject {
         started = true
         try? AVAudioSession.sharedInstance().setCategory(.playback, options: [.mixWithOthers])
         camera.setLanguage(language)
+        camera.setEnhance(enhance)
+        syncCamera()
+        camera.onCalibrated = { [weak self] rect, tilt in
+            Task { @MainActor in self?.calibrated(rect, tilt) }
+        }
         camera.onText = { [weak self] slot, text, captured, ms in
             Task { @MainActor in self?.handle(slot, text, captured: captured, ms: ms) }
         }
@@ -185,8 +231,21 @@ final class BarqModel: ObservableObject {
         status = "امسح رمز QR من التلفزيون"
     }
 
-    private func handle(_ slot: Int, _ text: String, captured: Date, ms: Int) {
+    /// يهمل القراءات العشوائية ويحذف اسم المتكلم عند الطلب
+    private func cleaned(_ raw: String) -> String {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if hideSpeaker {
+            text = text.replacingOccurrences(of: "^[A-Z][A-Za-z .']{1,20}:\\s*", with: "",
+                                             options: .regularExpression)
+        }
+        let letters = text.filter(\.isLetter).count
+        let visible = text.filter { !$0.isWhitespace }.count
+        return letters >= 2 && letters * 2 >= visible ? text : ""
+    }
+
+    private func handle(_ slot: Int, _ raw: String, captured: Date, ms: Int) {
         guard !paused else { return }
+        let text = cleaned(raw)
         ocrMs = ms
         if text.isEmpty {
             if !latest[slot].isEmpty, Date().timeIntervalSince(lastSeen[slot]) > 1.2 { clear(slot) }
@@ -242,7 +301,8 @@ final class BarqModel: ObservableObject {
         guard line.slot == 0 else { return }
         arabic = translation
         history.insert(Entry(english: line.text, arabic: translation), at: 0)
-        if history.count > 200 { history.removeLast() }
+        if history.count > 300 { history.removeLast() }
+        saveHistory()
         if speak { say(translation) }
     }
 
@@ -261,6 +321,30 @@ final class BarqModel: ObservableObject {
         editing = 0
         setBox(box)
         status = "تم تحديد مكان الحوار"
+    }
+
+    func calibrate() {
+        detecting = true
+        status = "أبحث عن حدود التلفزيون... خلي الشاشة كلها ظاهرة"
+        camera.calibrate()
+    }
+
+    private func calibrated(_ rect: CGRect?, _ tilt: [CGFloat]) {
+        detecting = false
+        guard let rect, let tv = camera.toViewRect?(rect), tv.width > 150 else {
+            status = "لم أجد التلفزيون، قرّب الموبايل واجعل الشاشة مضيئة"
+            return
+        }
+        func part(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect {
+            CGRect(x: tv.minX + x * tv.width, y: tv.minY + y * tv.height,
+                   width: w * tv.width, height: h * tv.height)
+        }
+        var updated = profile
+        updated.boxes = [part(0.12, 0.70, 0.76, 0.24), part(0.02, 0.05, 0.32, 0.2),
+                         part(0.66, 0.05, 0.32, 0.2)]
+        updated.tilt = tilt
+        profiles[current] = updated
+        status = "تمت المعايرة"
     }
 
     func repeatLast() {
@@ -309,6 +393,8 @@ final class BarqModel: ObservableObject {
 
     private func sendStyle() {
         tv.send(["type": "style", "size": textSize, "color": colorHex,
-                 "background": background, "position": position])
+                 "background": background, "backgroundColor": backgroundHex,
+                 "bold": bold, "shadow": shadow, "corner": corner,
+                 "places": places.flatMap { [Double($0.x), Double($0.y)] }])
     }
 }
