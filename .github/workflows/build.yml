@@ -85,7 +85,7 @@ jobs:
           if ! gh release view v6.1 >/dev/null 2>&1; then
             mkdir old && gh release download latest -D old
             gh release create v6.1 old/* --title "BARQ 6.1 (احتياط)" --notes "قبل إضافة Remote Play" \
-              --latest=false --target 204c0ff
+              --latest=false --target "$GITHUB_SHA"
           fi
           if gh release view latest >/dev/null 2>&1; then
             gh release upload latest BARQ.ipa BARQ-TV.apk --clobber
