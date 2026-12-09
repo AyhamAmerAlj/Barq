@@ -226,8 +226,18 @@ struct StreamView: View {
 
             VStack {
                 HStack {
-                    Text(stream.status).font(.custom("Cairo", size: 12))
+                    Text(stream.status).font(.custom("Cairo", size: 12)).lineLimit(2)
                     Spacer()
+                    Button("⚡ تحديد الحوار") { model.autoDetect() }
+                        .buttonStyle(GlassButton()).disabled(model.detecting)
+                    Button("إعادة الاتصال") {
+                        stream.stop()
+                        stream.status = "جاري الاتصال بالبلي..."
+                        stream.start()
+                    }
+                    .buttonStyle(GlassButton())
+                    Button(model.paused ? "استئناف" : "إيقاف") { model.paused.toggle() }
+                        .buttonStyle(GlassButton())
                     Button("إغلاق ✕", action: close).buttonStyle(GlassButton())
                 }
                 Spacer()

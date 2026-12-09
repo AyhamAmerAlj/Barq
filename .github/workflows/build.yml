@@ -12,6 +12,17 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: lib
+        with:
+          path: rp-build/libbarqrp.a
+          key: rplib-${{ hashFiles('remoteplay/build-ios.sh', 'remoteplay/bq.c', 'remoteplay/bq.h') }}
+      - name: Build Remote Play library
+        if: steps.lib.outputs.cache-hit != 'true'
+        run: |
+          brew install pkgconf protobuf
+          python3 -m pip install --break-system-packages -q protobuf grpcio-tools
+          bash remoteplay/build-ios.sh
       - name: Font
         run: mkdir -p ios/Barq/Fonts && curl -fL "$FONT_URL" -o ios/Barq/Fonts/Cairo.ttf
       - name: Generate project
@@ -70,6 +81,12 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           mv app-debug.apk BARQ-TV.apk
+          # نحفظ نسخة 6.1 (بدون Remote Play) مرة واحدة قبل استبدالها
+          if ! gh release view v6.1 >/dev/null 2>&1; then
+            mkdir old && gh release download latest -D old
+            gh release create v6.1 old/* --title "BARQ 6.1 (احتياط)" --notes "قبل إضافة Remote Play" \
+              --latest=false --target 204c0ff
+          fi
           if gh release view latest >/dev/null 2>&1; then
             gh release upload latest BARQ.ipa BARQ-TV.apk --clobber
           else

@@ -33,7 +33,7 @@ struct HomeView: View {
                     }
 
                     Button(action: startPS5) {
-                        Label("شاشة PS5 بدون كاميرا (تجريبي)", systemImage: "play.tv.fill")
+                        Label("شاشة PS5 بدون كاميرا", systemImage: "play.tv.fill")
                             .frame(maxWidth: .infinity)
                             .padding()
                     }

@@ -414,6 +414,16 @@ final class BarqModel: ObservableObject {
 
     private func detected(_ rect: CGRect?) {
         detecting = false
+        // في بث البلي الإحداثيات هي نفسها إحداثيات الشاشة
+        if streaming {
+            if let rect {
+                streamBox = rect.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+                status = "تم تحديد مكان الحوار"
+            } else {
+                status = "لم أجد نصاً، حاول أثناء ظهور الحوار"
+            }
+            return
+        }
         guard let rect, let box = camera.toViewRect?(rect), box.width > 40 else {
             status = "لم أجد نصاً، حاول أثناء ظهور الحوار"
             return
@@ -433,8 +443,16 @@ final class BarqModel: ObservableObject {
             let r = streamBox
             UserDefaults.standard.set([Double(r.minX), Double(r.minY), Double(r.width), Double(r.height)],
                                       forKey: "streamBox")
-            if streaming { camera.setRegions([0: r]) }
+            if streaming { camera.setRegions(streamRegions) }
         }
+    }
+
+    /// مربعات المهمة والإضافي ثابتة في زوايا صورة البلي
+    private var streamRegions: [Int: CGRect] {
+        var regions = [0: streamBox]
+        if profile.enabled[1] { regions[1] = CGRect(x: 0.02, y: 0.05, width: 0.32, height: 0.22) }
+        if profile.enabled[2] { regions[2] = CGRect(x: 0.66, y: 0.05, width: 0.32, height: 0.22) }
+        return regions
     }
 
     func beginStream() {
@@ -442,8 +460,8 @@ final class BarqModel: ObservableObject {
         sessionStart = Date()
         UIApplication.shared.isIdleTimerDisabled = true
         camera.setTilt(nil)
-        camera.setRegions([0: streamBox])
-        if source != "text" { source = "text" }
+        camera.setRegions(streamRegions)
+        updateListener()
     }
 
     func endStream() {
@@ -453,6 +471,7 @@ final class BarqModel: ObservableObject {
         store("totalSeconds", totalSeconds)
         UIApplication.shared.isIdleTimerDisabled = false
         camera.setRegions([:])
+        listener.stop()
         camera.setTilt(profile.tilt)
         clearAll()
     }

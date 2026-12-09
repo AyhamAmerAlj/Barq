@@ -19,7 +19,7 @@ struct SettingsView: View {
                 }
                 Section("الجهاز") {
                     NavigationLink { PS5View() } label: {
-                        Label("ربط PS5 (تجريبي)", systemImage: "gamecontroller")
+                        Label("ربط PS5", systemImage: "gamecontroller")
                     }
                     NavigationLink { CameraSettings(model: model) } label: {
                         Label("الكاميرا ودقة القراءة", systemImage: "camera.fill")
