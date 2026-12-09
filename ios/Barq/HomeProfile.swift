@@ -32,6 +32,13 @@ struct HomeView: View {
                             .background(.yellow, in: Capsule())
                     }
 
+                    NavigationLink { PS5View() } label: {
+                        Label("اربط جهاز اللعب", systemImage: "link")
+                            .frame(maxWidth: .infinity)
+                            .padding()
+                    }
+                    .glass()
+
                     Button(action: startPS5) {
                         Label("شاشة PS5 بدون كاميرا", systemImage: "play.tv.fill")
                             .frame(maxWidth: .infinity)

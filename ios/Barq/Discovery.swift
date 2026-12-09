@@ -28,6 +28,28 @@ enum Discovery {
         return nil
     }
 
+    /// يوقظ البلي من وضع الراحة باستخدام مفتاح التسجيل
+    static func wake(ip: String, registKey: Data) {
+        let hex = String(decoding: registKey.prefix { $0 != 0 }, as: UTF8.self)
+        guard let credential = UInt64(hex, radix: 16) else { return }
+        let fd = socket(AF_INET, SOCK_DGRAM, 0)
+        guard fd >= 0 else { return }
+        defer { close(fd) }
+        let text = "WAKEUP * HTTP/1.1\nclient-type:vr\nauth-type:R\nmodel:w\napp-type:r\n"
+            + "user-credential:\(credential)\ndevice-discovery-protocol-version:00030010\n"
+        let message = Array(text.utf8) + [0]
+        var target = sockaddr_in()
+        target.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        target.sin_family = sa_family_t(AF_INET)
+        target.sin_port = UInt16(9302).bigEndian
+        inet_pton(AF_INET, ip, &target.sin_addr)
+        withUnsafePointer(to: &target) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                _ = sendto(fd, message, message.count, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+    }
+
     static func search() -> [Console] {
         guard let prefix = localPrefix() else { return [] }
         let fd = socket(AF_INET, SOCK_DGRAM, 0)

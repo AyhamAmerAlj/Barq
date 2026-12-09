@@ -36,15 +36,24 @@ struct PS5View: View {
     @State private var consoles: [Console] = []
     @State private var showLogin = false
     @State private var saved = Keychain.read("ps5")
+    @AppStorage("ps5Enabled") private var enabled = false
 
     var body: some View {
         Form {
-            Section("١. حساب PlayStation (مرة واحدة)") {
+            Section {
+                Text("تسويها مرة واحدة. الربط بحساب ثانوي حتى تبقى تلعب بحسابك الأساسي.")
+            }
+            Section("١. الحساب الثانوي") {
+                Text("بالبلي ادخل بحساب ثانوي (مو حساب لعبك)، وسجّل هنا بنفس الحساب الثانوي.")
                 Button(account.isEmpty ? "تسجيل الدخول على صفحة Sony" : "تم ✅ تسجيل الدخول من جديد") {
                     showLogin = true
                 }
             }
-            Section("٢. اختر البلي من شبكتك") {
+            Section("٢. فعّل اللعب عن بُعد") {
+                Text("بالبلي: Settings ← System ← Remote Play ← Enable. فعّله للحسابين، وخلي الآيفون والبلي على نفس الواي فاي.")
+                Toggle("فعّلته", isOn: $enabled)
+            }
+            Section("٣. اختر جهازك واتصل") {
                 Button(searching ? "جاري البحث..." : "ابحث عن PS5 🔍") { search() }.disabled(searching)
                 ForEach(consoles) { console in
                     Button {
@@ -58,9 +67,15 @@ struct PS5View: View {
                     }
                 }
             }
-            Section("٣. الكود من البلي: Remote Play ← Link Device") {
+            Section("٤. إقران الجهاز: Remote Play ← Link Device") {
                 TextField("8 أرقام", text: $pin).keyboardType(.numberPad)
                 Button(working ? "جاري الربط..." : "اربط ⚡") { link() }.disabled(working)
+            }
+            Section("٥. ارجع لحسابك") {
+                Text("من إعدادات الحساب الثانوي اختر الظهور «غير متصل»، ثم بدّل لحسابك الأساسي والعب عادي.")
+            }
+            Section("٦. شغّل الترجمة") {
+                Text("شغّل Subtitles الإنگليزية باللعبة، اختر لعبتك بالرئيسية، اضغط «شاشة PS5»، حوّل التلفزيون على البلي، وخلي التطبيق مفتوح.")
             }
             if !message.isEmpty { Section { Text(message).textSelection(.enabled) } }
             if !saved.isEmpty {

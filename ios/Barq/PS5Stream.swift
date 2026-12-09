@@ -98,13 +98,36 @@ final class PS5Stream: ObservableObject {
     var onFrame: ((CVPixelBuffer) -> Void)?
     private let decoder = H264Decoder()
     private var handle: UnsafeMutableRawPointer?
+    private var pending: Task<Void, Never>?
 
+    /// يبحث عن البلي (قد يتغير عنوانه) ويوقظه إن كان نائماً ثم يتصل
     func start() {
-        guard handle == nil else { return }
-        guard let keys = try? JSONDecoder().decode(PS5Keys.self, from: Data(Keychain.read("ps5").utf8)) else {
+        guard handle == nil, pending == nil else { return }
+        guard var keys = try? JSONDecoder().decode(PS5Keys.self, from: Data(Keychain.read("ps5").utf8)) else {
             status = "اربط البلي أولاً من الإعدادات"
             return
         }
+        status = "أبحث عن البلي..."
+        pending = Task { @MainActor [weak self] in
+            for attempt in 0..<7 {
+                let found = await Task.detached { Discovery.search() }.value
+                if Task.isCancelled { return }
+                guard let console = found.first(where: { $0.ip == keys.ip })
+                        ?? (found.count == 1 ? found.first : nil) else { break }
+                keys.ip = console.ip
+                if !console.asleep { break }
+                self?.status = "البلي نائم، أوقظه..."
+                if attempt < 3 { Discovery.wake(ip: console.ip, registKey: keys.registKey) }
+                try? await Task.sleep(for: .seconds(3))
+                if Task.isCancelled { return }
+            }
+            self?.pending = nil
+            self?.connect(keys)
+        }
+    }
+
+    private func connect(_ keys: PS5Keys) {
+        status = "جاري الاتصال بالبلي..."
         decoder.onFrame = { [weak self] image in
             self?.show(image)
             self?.onFrame?(image)
@@ -133,6 +156,8 @@ final class PS5Stream: ObservableObject {
     }
 
     func stop() {
+        pending?.cancel()
+        pending = nil
         // الإيقاف ينتظر خيوط المكتبة قبل تحرير الكائن
         if let handle { bq_stream_stop(handle) }
         handle = nil
