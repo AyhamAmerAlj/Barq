@@ -5,16 +5,19 @@ struct ContentView: View {
     @StateObject private var model = BarqModel()
     @State private var config: TranslationSession.Configuration?
     @State private var live = false
+    @State private var ps5 = false
     @State private var splash = true
     @AppStorage("seenGuide") private var seenGuide = false
 
     var body: some View {
         ZStack {
-            if live {
+            if ps5 {
+                StreamView(model: model) { ps5 = false }
+            } else if live {
                 LiveView(model: model) { live = false }
             } else {
                 TabView {
-                    HomeView(model: model) { live = true }
+                    HomeView(model: model, startPS5: { ps5 = true }) { live = true }
                         .tabItem { Label("الرئيسية", systemImage: "bolt.fill") }
                     HistoryView(model: model)
                         .tabItem { Label("الحوارات", systemImage: "text.bubble.fill") }

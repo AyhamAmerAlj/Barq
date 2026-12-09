@@ -3,6 +3,7 @@ import PhotosUI
 
 struct HomeView: View {
     @ObservedObject var model: BarqModel
+    let startPS5: () -> Void
     let start: () -> Void
     @State private var showRecap = false
     @AppStorage("userName") private var name = ""
@@ -30,6 +31,13 @@ struct HomeView: View {
                             .padding(.vertical, 16)
                             .background(.yellow, in: Capsule())
                     }
+
+                    Button(action: startPS5) {
+                        Label("شاشة PS5 بدون كاميرا (تجريبي)", systemImage: "play.tv.fill")
+                            .frame(maxWidth: .infinity)
+                            .padding()
+                    }
+                    .glass()
 
                     HStack {
                         Label("اللعبة", systemImage: "gamecontroller.fill")

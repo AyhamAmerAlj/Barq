@@ -196,6 +196,28 @@ final class CameraService: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
 
     func captureOutput(_ o: AVCaptureOutput, didOutput sample: CMSampleBuffer, from c: AVCaptureConnection) {
         guard let pixels = CMSampleBufferGetImageBuffer(sample) else { return }
+        process(pixels)
+    }
+
+    private let busyLock = NSLock()
+    private var busy = false
+
+    /// صور من بث البلي: نهمل الصورة إذا كنا مشغولين بالسابقة
+    func feed(_ pixels: CVPixelBuffer) {
+        busyLock.lock()
+        let skip = busy
+        busy = true
+        busyLock.unlock()
+        guard !skip else { return }
+        queue.async {
+            self.process(pixels)
+            self.busyLock.lock()
+            self.busy = false
+            self.busyLock.unlock()
+        }
+    }
+
+    private func process(_ pixels: CVPixelBuffer) {
         let now = Date()
         let handler = VNImageRequestHandler(cvPixelBuffer: pixels, orientation: .up)
 

@@ -86,6 +86,8 @@ final class BarqModel: ObservableObject {
 
     /// موضع أعلى مربع الحوار كنسبة من ارتفاع التلفزيون
     private var anchor: Double? {
+        // مع بث البلي نغطي النص الأصلي لأن ترجمة التلفزيون لا تظهر في البث
+        if streaming { return aboveText ? Double(streamBox.maxY) : nil }
         guard aboveText, let tv = profile.screen, tv.height > 0 else { return nil }
         let y = Double((profile.boxes[0].minY - tv.minY) / tv.height) - 0.01
         return min(max(y, 0.1), 1)
@@ -419,6 +421,40 @@ final class BarqModel: ObservableObject {
         editing = 0
         setBox(box)
         status = "تم تحديد مكان الحوار"
+    }
+
+    private var streaming = false
+    @Published var streamBox: CGRect = {
+        let v = UserDefaults.standard.array(forKey: "streamBox") as? [Double] ?? []
+        return v.count == 4 ? CGRect(x: v[0], y: v[1], width: v[2], height: v[3])
+                            : CGRect(x: 0.15, y: 0.72, width: 0.7, height: 0.2)
+    }() {
+        didSet {
+            let r = streamBox
+            UserDefaults.standard.set([Double(r.minX), Double(r.minY), Double(r.width), Double(r.height)],
+                                      forKey: "streamBox")
+            if streaming { camera.setRegions([0: r]) }
+        }
+    }
+
+    func beginStream() {
+        streaming = true
+        sessionStart = Date()
+        UIApplication.shared.isIdleTimerDisabled = true
+        camera.setTilt(nil)
+        camera.setRegions([0: streamBox])
+        if source != "text" { source = "text" }
+    }
+
+    func endStream() {
+        streaming = false
+        if let start = sessionStart { totalSeconds += Date().timeIntervalSince(start) }
+        sessionStart = nil
+        store("totalSeconds", totalSeconds)
+        UIApplication.shared.isIdleTimerDisabled = false
+        camera.setRegions([:])
+        camera.setTilt(profile.tilt)
+        clearAll()
     }
 
     func beginSession() {
