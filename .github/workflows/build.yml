@@ -58,6 +58,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.7"
+      - name: Stable signing key (if the SIGNING_KEY secret exists)
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+        run: |
+          if [ -n "$SIGNING_KEY" ]; then
+            mkdir -p ~/.android
+            echo "$SIGNING_KEY" | base64 -d > ~/.android/debug.keystore
+          fi
       - name: Build
         run: cd tv && gradle assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4

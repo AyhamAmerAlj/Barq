@@ -76,7 +76,7 @@ class MainActivity : Activity() {
         }
         val url = "ws://$ip:${OverlayService.PORT}/${OverlayService.token(this)}"
         qr.setImageBitmap(makeQr(url, 400))
-        info.text = "امسح الرمز من تطبيق بَرق على الآيفون، ثم انتقل إلى مدخل HDMI"
+        info.text = "رمز الربط: ${OverlayService.token(this)}\nاكتبه في الآيفون أو امسح الرمز، ثم انتقل إلى مدخل HDMI"
     }
 
     private fun localIp(): String? =

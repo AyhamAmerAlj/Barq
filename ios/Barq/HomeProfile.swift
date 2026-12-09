@@ -32,6 +32,13 @@ struct HomeView: View {
                             .background(.yellow, in: Capsule())
                     }
 
+                    NavigationLink { TVLinkView(model: model) } label: {
+                        Label(model.tvConnected ? "التلفزيون متصل ✅" : "اربط التلفزيون", systemImage: "tv")
+                            .frame(maxWidth: .infinity)
+                            .padding()
+                    }
+                    .glass()
+
                     NavigationLink { PS5View() } label: {
                         Label("اربط جهاز اللعب", systemImage: "link")
                             .frame(maxWidth: .infinity)

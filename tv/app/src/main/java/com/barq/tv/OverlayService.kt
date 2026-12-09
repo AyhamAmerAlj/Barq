@@ -25,15 +25,17 @@ import org.java_websocket.handshake.ClientHandshake
 import org.java_websocket.server.WebSocketServer
 import org.json.JSONObject
 import java.net.InetSocketAddress
-import java.util.UUID
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.security.SecureRandom
 
 class OverlayService : Service() {
     companion object {
         const val PORT = 8765
         fun token(context: Context): String {
             val prefs = context.getSharedPreferences("barq", MODE_PRIVATE)
-            return prefs.getString("token", null) ?: UUID.randomUUID().toString().take(8)
-                .also { prefs.edit().putString("token", it).apply() }
+            return prefs.getString("code", null) ?: (100000 + SecureRandom().nextInt(900000)).toString()
+                .also { prefs.edit().putString("code", it).apply() }
         }
     }
 
@@ -61,7 +63,33 @@ class OverlayService : Service() {
         windows = getSystemService(WINDOW_SERVICE) as WindowManager
         for (slot in 0..2) addLabel(slot)
         startServer()
+        startResponder()
     }
+
+    private var responder: DatagramSocket? = null
+
+    // يرد على بحث الآيفون حتى يظهر التلفزيون في القائمة
+    private fun startResponder() {
+        Thread {
+            try {
+                val socket = DatagramSocket(8766)
+                responder = socket
+                val buffer = ByteArray(64)
+                while (!socket.isClosed) {
+                    val packet = DatagramPacket(buffer, buffer.size)
+                    socket.receive(packet)
+                    if (String(packet.data, 0, packet.length) == "BARQ?") {
+                        val reply = "BARQ:${android.os.Build.MODEL}".toByteArray()
+                        socket.send(DatagramPacket(reply, reply.size, packet.address, packet.port))
+                    }
+                }
+            } catch (e: Exception) {
+                android.util.Log.w("BARQ", "discovery", e)
+            }
+        }.start()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
 
     private fun addLabel(slot: Int) {
         val screen = resources.displayMetrics
@@ -185,6 +213,7 @@ class OverlayService : Service() {
     }
 
     override fun onDestroy() {
+        responder?.close()
         server?.stop(500)
         labels.forEach { windows.removeView(it) }
         super.onDestroy()

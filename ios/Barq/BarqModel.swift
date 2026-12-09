@@ -27,6 +27,8 @@ struct Profile: Codable, Identifiable {
     var tilt: [CGFloat]?
     /// حدود التلفزيون في صورة الكاميرا (من المعايرة)
     var screen: CGRect?
+    /// مكان الحوار في بث البلي لهذه اللعبة
+    var streamBox: CGRect?
 }
 
 let slotNames = ["الحوار", "المهمة", "إضافي"]
@@ -118,6 +120,12 @@ final class BarqModel: ObservableObject {
     private var started = false
     private var tvURL: URL?
     private var connected = false
+    @Published private(set) var tvConnected = false
+
+    func connectTV(ip: String, code: String) {
+        forgetTV()
+        pair("ws://\(ip):8765/\(code)")
+    }
 
     var profile: Profile { profiles[min(current, profiles.count - 1)] }
 
@@ -238,6 +246,7 @@ final class BarqModel: ObservableObject {
 
     private func stateChanged(_ ok: Bool) {
         connected = ok
+        tvConnected = ok
         camera.scanQR = !ok
         if ok {
             status = "متصل بالتلفزيون"
@@ -271,6 +280,7 @@ final class BarqModel: ObservableObject {
         UserDefaults.standard.removeObject(forKey: "tv")
         tvURL = nil
         connected = false
+        tvConnected = false
         tv.disconnect()
         camera.scanQR = true
         status = "امسح رمز QR من التلفزيون"
@@ -434,15 +444,10 @@ final class BarqModel: ObservableObject {
     }
 
     private var streaming = false
-    @Published var streamBox: CGRect = {
-        let v = UserDefaults.standard.array(forKey: "streamBox") as? [Double] ?? []
-        return v.count == 4 ? CGRect(x: v[0], y: v[1], width: v[2], height: v[3])
-                            : CGRect(x: 0.15, y: 0.72, width: 0.7, height: 0.2)
-    }() {
-        didSet {
-            let r = streamBox
-            UserDefaults.standard.set([Double(r.minX), Double(r.minY), Double(r.width), Double(r.height)],
-                                      forKey: "streamBox")
+    var streamBox: CGRect {
+        get { profile.streamBox ?? CGRect(x: 0.15, y: 0.72, width: 0.7, height: 0.2) }
+        set {
+            profiles[current].streamBox = newValue
             if streaming { camera.setRegions(streamRegions) }
         }
     }

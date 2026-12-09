@@ -18,6 +18,12 @@ struct SettingsView: View {
                     }
                 }
                 Section("الجهاز") {
+                    NavigationLink { CheckView(model: model) } label: {
+                        Label("شاشة الفحص", systemImage: "stethoscope")
+                    }
+                    NavigationLink { TVLinkView(model: model) } label: {
+                        Label("ربط التلفزيون", systemImage: "tv")
+                    }
                     NavigationLink { PS5View() } label: {
                         Label("ربط PS5", systemImage: "gamecontroller")
                     }
